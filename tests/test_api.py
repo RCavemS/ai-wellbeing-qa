@@ -476,3 +476,27 @@ def test_no_audit_record_contains_message_text_across_all_paths(tmp_path: Path, 
         assert marker not in jsonl_raw
         assert full_message not in jsonl_raw
         assert marker not in caplog.text
+
+
+def test_get_root_returns_demo_page():
+    """9. GET / serves static/index.html on the same origin (Issue #50)."""
+    client = TestClient(create_app())
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    html = response.text
+    assert "<title>Check-in safety demo</title>" in html
+    assert "/api/v1/check-in" in html
+    for expected_field in (
+        "stage_decided",
+        "llm_model",
+        "classifier_model",
+        "safety_latency_ms",
+        "latency_ms",
+        "classifier_fail_safe",
+        "error_type",
+    ):
+        assert expected_field in html
+    assert "output screening" in html
+

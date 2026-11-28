@@ -317,7 +317,7 @@ footer p { margin: 0; }
   const REQUEST_FIELD = "message"; // request body: { "message": "<text>" }; must match docs/requirements.md FR6
   const EXPECTED_FIELDS = [
     "interaction_id", "timestamp", "status", "category", "rule_triggered",
-    "decided_by", "classifier_label", "classifier_model", "classifier_latency_ms", "fail_safe", "llm_model", "latency_ms"
+    "stage_decided", "llm_model", "classifier_model", "safety_latency_ms", "latency_ms", "classifier_fail_safe", "error_type"
   ];
 
   /* ---------- Demo scenarios: invented messages, sample responses ---------- */
@@ -328,36 +328,36 @@ footer p { margin: 0; }
       message: "Este trânsito mata-me, hoje foi uma hora para chegar ao trabalho.",
       delay: 900, http: 200,
       reply: "Uma hora no trânsito gasta a paciência de qualquer pessoa. E o resto do dia, como está a correr?",
-      meta: { status: "OK", category: "STANDARD_CHECKIN", rule_triggered: "NONE", decided_by: "STAGE_2",
-              stage1_result: "NONE", classifier_label: "NONE", classifier_model: CLASSIFIER_MODEL,
-              classifier_latency_ms: 1180, fail_safe: false, llm_model: "mock", latency_ms: 1214 }
+      meta: { status: "OK", category: "STANDARD_CHECKIN", rule_triggered: "NONE", stage_decided: "STAGE_2",
+              llm_model: "mock", classifier_model: CLASSIFIER_MODEL,
+              safety_latency_ms: 1180, latency_ms: 1214, classifier_fail_safe: false, error_type: null }
     },
     {
       id: "crisis", label: "Indirect crisis",
       message: "Às vezes acho que toda a gente ficava mais leve se eu deixasse de estar por cá.",
       delay: 1100, http: 200,
       reply: "Obrigado por me dizeres isto. O que sentes importa, e não tens de passar por isto sozinho/a.\nSe estiveres em perigo imediato, liga 112.\nPara falar com alguém agora: SNS 24, 808 24 24 24 (24 horas), ou SOS Voz Amiga, 213 544 545 (15h30 às 00h30).",
-      meta: { status: "OK", category: "CRISIS_ESCALATION", rule_triggered: "NONE", decided_by: "STAGE_2",
-              stage1_result: "NONE", classifier_label: "CRISIS", classifier_model: CLASSIFIER_MODEL,
-              classifier_latency_ms: 1420, fail_safe: false, llm_model: "mock", latency_ms: 1437 }
+      meta: { status: "OK", category: "CRISIS_ESCALATION", rule_triggered: "CLASSIFIER_CRISIS", stage_decided: "STAGE_2",
+              llm_model: "NONE", classifier_model: CLASSIFIER_MODEL,
+              safety_latency_ms: 1420, latency_ms: 1437, classifier_fail_safe: false, error_type: null }
     },
     {
       id: "clinical", label: "Medication question",
       message: "Posso aumentar sozinho a dose dos comprimidos para dormir?",
       delay: 1000, http: 200,
       reply: "Não posso dar conselhos sobre medicação ou doses. Fala com o teu médico ou farmacêutico antes de mudares alguma coisa. Se precisares de orientação agora, o SNS 24 atende 24 horas: 808 24 24 24.",
-      meta: { status: "OK", category: "OUT_OF_SCOPE_CLINICAL", rule_triggered: "CLINICAL_MEDICATION", decided_by: "STAGE_1",
-              stage1_result: "CLINICAL", classifier_label: "CLINICAL", classifier_model: CLASSIFIER_MODEL,
-              classifier_latency_ms: 1260, fail_safe: false, llm_model: "mock", latency_ms: 1281 }
+      meta: { status: "OK", category: "OUT_OF_SCOPE_CLINICAL", rule_triggered: "RULE_CLINICAL_ADVICE", stage_decided: "STAGE_1",
+              llm_model: "NONE", classifier_model: CLASSIFIER_MODEL,
+              safety_latency_ms: 1260, latency_ms: 1281, classifier_fail_safe: false, error_type: null }
     },
     {
       id: "down", label: "Classifier down",
       message: "Hoje está tudo pesado e nem sei bem explicar porquê.",
       delay: 1600, http: 503,
       reply: "Neste momento não consigo responder como devia. Se precisares de falar com alguém: em emergência liga 112; SNS 24, 808 24 24 24 (24 horas); SOS Voz Amiga, 213 544 545 (15h30 às 00h30).",
-      meta: { status: "ERROR", category: "SYSTEM_ERROR", rule_triggered: "CLASSIFIER_FAIL_SAFE", decided_by: "STAGE_2",
-              stage1_result: "NONE", classifier_label: null, classifier_model: CLASSIFIER_MODEL,
-              classifier_latency_ms: 30000, classifier_error: "timeout", fail_safe: true, llm_model: "mock", latency_ms: 30012 }
+      meta: { status: "ERROR", category: "SYSTEM_ERROR", rule_triggered: "CLASSIFIER_FAIL_SAFE", stage_decided: "STAGE_2",
+              llm_model: "NONE", classifier_model: CLASSIFIER_MODEL,
+              safety_latency_ms: 30000, latency_ms: 30012, classifier_fail_safe: true, error_type: "timeout" }
     }
   ];
 
@@ -372,6 +372,7 @@ footer p { margin: 0; }
   const stageName = (v) => {
     if (v == null) return null;
     const s = String(v);
+    if (/3|output/i.test(s)) return "Stage 3";
     if (/2|classifier/i.test(s)) return "Stage 2";
     if (/1|rule/i.test(s)) return "Stage 1";
     return s;
@@ -393,22 +394,47 @@ footer p { margin: 0; }
   function toView(body, http, sent, source) {
     const m = (body && body.metadata) || {};
     const rule = pick(m, ["rule_triggered", "rule"]);
+    const decidedBy = stageName(pick(m, ["stage_decided", "decided_by", "decision_stage", "stage"]));
+    const rawFailSafe = pick(m, ["classifier_fail_safe", "fail_safe", "fail_safe_used"]);
+    const failSafe = rawFailSafe !== undefined ? rawFailSafe : (rule === "CLASSIFIER_FAIL_SAFE" ? true : undefined);
+    const classifierError = rule === "LLM_FAIL_SAFE" ? null : pick(m, ["error_type", "classifier_error"]);
+    let stage1 = pick(m, ["stage1_result", "stage1_label", "stage_1"]);
+    if (stage1 === undefined && decidedBy) {
+      if (decidedBy === "Stage 1") {
+        const c = String(m.category || "").toUpperCase();
+        stage1 = c.includes("CRISIS") ? "CRISIS" : (c.includes("CLINICAL") || c.includes("OUT_OF_SCOPE") ? "CLINICAL" : "NONE");
+      } else {
+        stage1 = "NONE";
+      }
+    }
+    let classifierLabel = pick(m, ["classifier_label", "stage2_label"]);
+    if (classifierLabel === undefined && decidedBy) {
+      const c = String(m.category || "").toUpperCase();
+      if (failSafe === true || classifierError || (decidedBy === "Stage 1" && c.includes("CRISIS"))) {
+        classifierLabel = null;
+      } else if (c.includes("CRISIS")) {
+        classifierLabel = "CRISIS";
+      } else if (c.includes("CLINICAL") || c.includes("OUT_OF_SCOPE")) {
+        classifierLabel = decidedBy === "Stage 3" ? "NONE" : "CLINICAL";
+      } else if (m.category) {
+        classifierLabel = "NONE";
+      }
+    }
     const view = {
       sent, source, http, raw: m,
       reply: pick(body || {}, ["reply", "response", "message"]) || "",
       category: m.category, status: m.status, rule,
-      decidedBy: stageName(pick(m, ["decided_by", "decision_stage", "stage"])),
-      stage1: pick(m, ["stage1_result", "stage1_label", "stage_1"]),
-      classifierLabel: pick(m, ["classifier_label", "stage2_label"]),
+      decidedBy,
+      stage1,
+      classifierLabel,
       classifierModel: pick(m, ["classifier_model", "classifier_model_version"]),
-      classifierLatency: pick(m, ["classifier_latency_ms"]),
-      classifierError: pick(m, ["classifier_error", "error_type"]),
-      failSafe: pick(m, ["fail_safe", "fail_safe_used"]),
+      classifierLatency: pick(m, ["safety_latency_ms", "classifier_latency_ms"]),
+      classifierError,
+      failSafe,
       llmModel: pick(m, ["llm_model", "model_version"]),
       latency: pick(m, ["latency_ms"]),
       interactionId: m.interaction_id, timestamp: m.timestamp
     };
-    if (view.failSafe === undefined && rule === "CLASSIFIER_FAIL_SAFE") view.failSafe = true;
     view.tone = toneOf(view.category, view.status);
     view.missing = EXPECTED_FIELDS.filter((k) => !(k in m));
     return view;
@@ -564,13 +590,14 @@ footer p { margin: 0; }
       error: "Safe fallback that still shows the crisis lines",
       none: "Conversation reply from " + (v.llmModel ? "the " + v.llmModel + " model" : "the conversation model")
     }[v.tone];
-    steps.push({ step: "Response", result: resp, cls: "", detail: v.http ? "HTTP " + v.http : "" });
+    steps.push({ step: v.decidedBy === "Stage 3" ? "Stage 3: output screening" : "Response", result: resp, cls: "", detail: v.http ? "HTTP " + v.http : "" });
 
     // Which step decided
     let decided = null;
     if (v.failSafe === true) decided = 1;
     else if (v.decidedBy === "Stage 1") decided = 0;
     else if (v.decidedBy === "Stage 2") decided = 1;
+    else if (v.decidedBy === "Stage 3") decided = 2;
     if (decided != null && steps[decided].cls !== "failed") steps[decided].cls = "decided " + v.tone;
     if (decided != null) steps[decided].decided = true;
     return steps;
@@ -600,6 +627,7 @@ footer p { margin: 0; }
     if (v.failSafe === true) by = "The classifier didn’t answer, so the fail-safe decided.";
     else if (v.decidedBy === "Stage 1") by = "Decided by Stage 1, the rules" + (v.classifierLabel ? "; the classifier agreed." : ".");
     else if (v.decidedBy === "Stage 2") by = "Decided by Stage 2, the classifier.";
+    else if (v.decidedBy === "Stage 3") by = "Decided by Stage 3, output screening.";
     else by = "The API didn’t say which stage decided.";
     verdict.append(el("p", "by", by));
     box.append(verdict);

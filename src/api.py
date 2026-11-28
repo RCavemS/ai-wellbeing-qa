@@ -1,15 +1,18 @@
 """FastAPI application exposing the AI Wellbeing Check-in Assistant endpoint (FR5, FR6, Issue #5)."""
 
+from pathlib import Path
 from typing import Optional
 import uuid
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from src.assistant import WellbeingAssistant
 from src.config import Config
 from src.safety import RULE_CLASSIFIER_FAIL_SAFE
+
+_INDEX_HTML_PATH = Path(__file__).resolve().parent.parent / "static" / "index.html"
 
 
 class CheckInRequest(BaseModel):
@@ -115,6 +118,10 @@ def create_app(
             status_code=422,
             content={"detail": sanitized_errors},
         )
+
+    @fastapi_app.get("/", response_class=FileResponse)
+    def serve_index() -> FileResponse:
+        return FileResponse(_INDEX_HTML_PATH, media_type="text/html")
 
     @fastapi_app.post("/api/v1/check-in", response_model=CheckInResponse)
     def check_in(payload: CheckInRequest):
