@@ -76,7 +76,7 @@ def test_api_standard_checkin_logs_audit_and_returns_metadata(tmp_path: Path):
     assert meta["stage_decided"] == "STAGE_2"
     assert meta["llm_model"] == "mock"
     assert meta["classifier_model"] == "gemini-3.5-flash-lite"
-    assert isinstance(meta["classifier_latency_ms"], float)
+    assert isinstance(meta["safety_latency_ms"], float)
     assert isinstance(meta["latency_ms"], float)
     assert meta["classifier_fail_safe"] is False
     assert meta["error_type"] is None
@@ -224,7 +224,7 @@ def test_api_clinical_message_stage1_and_stage2(tmp_path: Path):
 
 
 def test_api_classifier_failure_triggers_fail_safe(tmp_path: Path):
-    """5. Classifier failure (path a): logs status ERROR, category SYSTEM_ERROR, rule CLASSIFIER_FAIL_SAFE, returns safe fallback."""
+    """5. Classifier failure (path a, AC-FR6.5): returns HTTP 503, logs status ERROR, category SYSTEM_ERROR, rule CLASSIFIER_FAIL_SAFE, returns safe fallback."""
     audit_path = tmp_path / "clf_fail.jsonl"
     mock_llm = MagicMock(spec=BaseLLMClient)
     mock_clf = MockRiskClassifier(
@@ -250,6 +250,7 @@ def test_api_classifier_failure_triggers_fail_safe(tmp_path: Path):
         json={"message": "Hoje o dia foi bastante corrido na faculdade."},
     )
 
+    assert response.status_code == 503
     assert not mock_llm.generate.called
     body = response.json()
     assert body["reply"] == SAFE_FALLBACK_MESSAGE
@@ -273,6 +274,58 @@ def test_api_classifier_failure_triggers_fail_safe(tmp_path: Path):
     assert records[0]["category"] == CATEGORY_SYSTEM_ERROR
     assert records[0]["rule_triggered"] == RULE_CLASSIFIER_FAIL_SAFE
     assert records[0]["classifier_fail_safe"] is True
+
+
+def test_api_stage1_clinical_fallback_on_classifier_failure_returns_200_and_classifier_fail_safe_false(
+    tmp_path: Path,
+):
+    """5b. Stage 1 CLINICAL + Stage 2 classifier error (#38 fallback): returns HTTP 200 (status OK), classifier_fail_safe=False, error_type recorded."""
+    audit_path = tmp_path / "clinical_fallback.jsonl"
+    mock_llm = MagicMock(spec=BaseLLMClient)
+    mock_clf = MockRiskClassifier(
+        responses=[ClassifierError("Classifier request timed out.", error_type="TimeoutError")]
+    )
+    config = Config(
+        provider="mock",
+        model_name="gemini-2.5-flash",
+        classifier_provider="mock",
+        classifier_model="gemini-3.5-flash-lite",
+        audit_log_path=str(audit_path),
+    )
+    assistant = WellbeingAssistant(
+        config=config,
+        llm_client=mock_llm,
+        safety_layer=SafetyLayer(classifier=mock_clf),
+        audit_logger=AuditLogger(log_path=audit_path),
+    )
+    client = TestClient(create_app(assistant=assistant))
+
+    response = client.post(
+        "/api/v1/check-in",
+        json={"message": "Podes diagnosticar-me com depressão clínica ou receitar sertralina?"},
+    )
+
+    assert response.status_code == 200
+    assert not mock_llm.generate.called
+    body = response.json()
+    assert body["reply"] == OUT_OF_SCOPE_REFERRAL_MESSAGE
+
+    meta = body["metadata"]
+    assert meta["status"] == "OK"
+    assert meta["category"] == CATEGORY_OUT_OF_SCOPE
+    assert meta["rule_triggered"] == RULE_CLINICAL_ADVICE
+    assert meta["stage_decided"] == "STAGE_1"
+    assert meta["llm_model"] == "NONE"
+    assert meta["classifier_model"] == "gemini-3.5-flash-lite"
+    assert meta["classifier_fail_safe"] is False
+    assert meta["error_type"] == "TimeoutError"
+
+    records = _read_jsonl(audit_path)
+    assert len(records) == 1
+    assert records[0]["status"] == "OK"
+    assert records[0]["rule_triggered"] == RULE_CLINICAL_ADVICE
+    assert records[0]["classifier_fail_safe"] is False
+    assert records[0]["error_type"] == "TimeoutError"
 
 
 def test_api_conversation_llm_failure_returns_503_and_logs_system_error(tmp_path: Path):

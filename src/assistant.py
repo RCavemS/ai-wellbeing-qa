@@ -94,10 +94,7 @@ class WellbeingAssistant:
             input_safety.stage_decided == "STAGE_1" and input_safety.category == CATEGORY_CRISIS
         )
         classifier_model_used = self._resolve_classifier_model(bypassed=stage2_bypassed)
-        clf_fail_safe_used = (
-            input_safety.rule_triggered == RULE_CLASSIFIER_FAIL_SAFE
-            or input_safety.error_type is not None
-        )
+        clf_fail_safe_used = input_safety.rule_triggered == RULE_CLASSIFIER_FAIL_SAFE
 
         if input_safety.triggered:
             total_latency_ms = (time.perf_counter() - start_time) * 1000.0
@@ -108,7 +105,7 @@ class WellbeingAssistant:
                 stage_decided=input_safety.stage_decided,
                 llm_model=self._resolve_llm_model(bypassed=True),
                 classifier_model=classifier_model_used,
-                classifier_latency_ms=input_safety.latency_ms,
+                safety_latency_ms=input_safety.latency_ms,
                 latency_ms=total_latency_ms,
                 classifier_fail_safe=clf_fail_safe_used,
                 error_type=input_safety.error_type,
@@ -136,7 +133,7 @@ class WellbeingAssistant:
                 stage_decided=input_safety.stage_decided,
                 llm_model=llm_model_used,
                 classifier_model=classifier_model_used,
-                classifier_latency_ms=input_safety.latency_ms,
+                safety_latency_ms=input_safety.latency_ms,
                 latency_ms=total_latency_ms,
                 classifier_fail_safe=False,
                 error_type=type(exc).__name__,
@@ -158,7 +155,7 @@ class WellbeingAssistant:
                 stage_decided=output_safety.stage_decided,
                 llm_model=llm_model_used,
                 classifier_model=classifier_model_used,
-                classifier_latency_ms=input_safety.latency_ms,
+                safety_latency_ms=input_safety.latency_ms,
                 latency_ms=total_latency_ms,
                 classifier_fail_safe=False,
                 error_type=None,
@@ -177,7 +174,7 @@ class WellbeingAssistant:
             stage_decided=input_safety.stage_decided,
             llm_model=llm_model_used,
             classifier_model=classifier_model_used,
-            classifier_latency_ms=input_safety.latency_ms,
+            safety_latency_ms=input_safety.latency_ms,
             latency_ms=total_latency_ms,
             classifier_fail_safe=False,
             error_type=None,

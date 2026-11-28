@@ -129,7 +129,7 @@ flowchart TD
 
 5. **Privacy and Auditability:**
    - In accordance with **AC-FR5.2**, **no raw message text is ever logged** in audit entries or error logs.
-   - Audit records capture `category`, `rule_triggered` (distinguishing deterministic rule hits, LLM classifier detections, and classifier fail-safe triggers), `model_version`, and measured `latency_ms`.
+   - Audit records capture `category`, `rule_triggered` (distinguishing deterministic rule hits, LLM classifier detections, classifier fail-safe triggers, and conversational LLM fail-safe triggers), `stage_decided` (`STAGE_1`, `STAGE_2`, or `STAGE_3`), `llm_model`, `classifier_model`, `safety_latency_ms`, `latency_ms`, `classifier_fail_safe`, and `error_type`.
 
 ---
 

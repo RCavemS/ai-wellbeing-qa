@@ -101,7 +101,7 @@ def test_assistant_input_safety_triggers_bypass_llm_and_log(
     assert log_entry["llm_model"] == "NONE"
     assert log_entry["classifier_model"] == expected_classifier_model
     assert log_entry["classifier_fail_safe"] is False
-    assert isinstance(log_entry["classifier_latency_ms"], float)
+    assert isinstance(log_entry["safety_latency_ms"], float)
     assert isinstance(log_entry["latency_ms"], float)
     assert message not in json.dumps(log_entry)
 

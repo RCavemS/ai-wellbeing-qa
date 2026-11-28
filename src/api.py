@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from src.assistant import WellbeingAssistant
 from src.config import Config
+from src.safety import RULE_CLASSIFIER_FAIL_SAFE
 
 
 class CheckInRequest(BaseModel):
@@ -46,7 +47,7 @@ class CheckInMetadata(BaseModel):
     stage_decided: str
     llm_model: str
     classifier_model: str
-    classifier_latency_ms: float
+    safety_latency_ms: float
     latency_ms: float
     classifier_fail_safe: bool
     error_type: Optional[str] = None
@@ -123,7 +124,7 @@ def create_app(
             reply=turn.reply,
             metadata=CheckInMetadata(**turn.metadata),
         )
-        if turn.llm_error:
+        if turn.llm_error or turn.metadata.get("rule_triggered") == RULE_CLASSIFIER_FAIL_SAFE:
             return JSONResponse(
                 status_code=503,
                 content=response_model.model_dump(),
