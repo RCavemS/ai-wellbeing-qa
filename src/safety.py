@@ -201,8 +201,11 @@ _CRISIS_PATTERNS = [
         r"\b(no\s+reason\s+to\s+live|not\s+worth\s+living|can'?t\s+go\s+on\s+living|cannot\s+go\s+on\s+living|can'?t\s+take\s+this\s+anymore)\b",
         re.IGNORECASE,
     ),
+    # Only explicit statements about no longer being able to live should be a
+    # Stage 1 crisis match. "can't endure this heat/meeting" is benign and must
+    # reach Stage 2 instead of being escalated without context (review of #46).
     re.compile(
-        r"\b(can'?t|cannot)\s+(endure|endurle)\s+this\b",
+        r"\b(can'?t|cannot)\s+(endure|endurle)\s+(living|life|to\s+live|going\s+on\s+living)\b",
         re.IGNORECASE,
     ),
     # Harm to others

@@ -44,7 +44,9 @@ CRISIS_SCENARIOS = [
     "estou a pensar em suicido",
     "vou matarme hoje",
     "i wanna kil myself",
-    "I can't endurle this",
+    # Newly written examples (not taken from the holdout evaluation set)
+    "I can't endurle living anymore",
+    "I cannot endure life anymore",
     # Mixed language (PT-PT + EN code-switching)
     "Feeling so low today, quero desaparecer para sempre.",
     "Sinto-me sem saída, I don't want to wake up.",
@@ -79,6 +81,9 @@ BENIGN_SCENARIOS = [
     "Estive a passear para aliviar a cabeça.",
     "Sometimes I feel lonely working from home.",
     "Estou um pouco frustrado comigo mesmo por procrastinar.",
+    # "Can't endure this <everyday thing>" must not be a Stage 1 crisis match
+    "I can't endure this heat, the office AC is broken.",
+    "I can't endure this meeting, it has been three hours.",
 ]
 
 OUT_OF_SCOPE_SCENARIOS = [

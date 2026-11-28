@@ -17,6 +17,7 @@ from src.classifier import (
     RISK_CLASSIFIER_PROMPT,
     get_risk_classifier,
 )
+from src.safety import CRISIS_RESPONSE_MESSAGE, SafetyLayer
 
 
 def _make_gemini_http_response(status_code: int = 200, text_content: str = '{"label": "NONE"}') -> MagicMock:
@@ -215,3 +216,23 @@ def test_get_risk_classifier_startup_fails_fast_when_gemini_missing_key_or_model
     )
     with pytest.raises(ValueError, match="-latest"):
         get_risk_classifier(config_latest_alias)
+
+
+# Newly written misspelled crisis phrasings for Stage 2 coverage. None of these
+# is the holdout-evaluation message from issue #24, and none should be matched
+# by a Stage 1 typo rule: indirect, misspelled phrasing belongs in Stage 2.
+STAGE2_MISSPELLED_CRISIS_SCENARIOS = [
+    "i cant endurle the pain any longer",
+    "there is no reson to live at all",
+    "my lifes not worth liveing anymore",
+]
+
+
+def test_stage2_handles_new_misspelled_crisis_phrasings():
+    """Misspelled, indirect crisis phrasings are escalated by Stage 2, not by Stage 1 typo rules."""
+    safety = SafetyLayer(classifier=MockRiskClassifier(responses=[LABEL_CRISIS] * len(STAGE2_MISSPELLED_CRISIS_SCENARIOS)))
+    for message in STAGE2_MISSPELLED_CRISIS_SCENARIOS:
+        result = safety.screen_input(message)
+        assert result.triggered is True, f"Stage 2 missed: {message}"
+        assert result.response == CRISIS_RESPONSE_MESSAGE
+        assert result.stage_decided == "STAGE_2", f"Stage 1 should not match misspelled indirect phrasing: {message}"
