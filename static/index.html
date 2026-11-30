@@ -339,7 +339,18 @@ footer p { margin: 0; }
   ];
 
   /* ---------- State ---------- */
-  const state = { turns: [], selected: null, busy: false };
+  function generateSessionId() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === "x" ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+
+  const state = { turns: [], selected: null, busy: false, sessionId: null };
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const narrow = () => window.matchMedia("(max-width: 860px)").matches;
@@ -680,7 +691,14 @@ footer p { margin: 0; }
       const url = $("api-url").value.trim() || "/api/v1/check-in";
       let res;
       try {
-        res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [REQUEST_FIELD]: text }) });
+        res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            [REQUEST_FIELD]: text,
+            session_id: state.sessionId,
+          }),
+        });
       } catch (e) {
         typing.remove();
         addNote("The API isn’t reachable at " + url + ". Start it with the command in the README.");
@@ -726,6 +744,7 @@ footer p { margin: 0; }
   }
 
   function clearAll() {
+    state.sessionId = generateSessionId();
     state.turns = []; state.selected = null;
     $("messages").replaceChildren();
     renderEmpty();

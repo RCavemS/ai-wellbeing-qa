@@ -1,4 +1,5 @@
 from src.prompts import SYSTEM_PROMPT, format_user_prompt, DEFAULT_GREETING_PT, DEFAULT_GREETING_EN
+from src.session import SAFETY_RESPONSE_PLACEHOLDER
 
 
 def test_system_prompt_principles():
@@ -32,4 +33,19 @@ def test_format_user_prompt_with_history():
     assert "User: Olá" in formatted
     assert "Assistant: Olá! Como te sentes?" in formatted
     assert "User: Sinto-me um pouco ansioso." in formatted
+    assert formatted.endswith("Assistant:")
+
+
+def test_format_user_prompt_with_safety_response_placeholder():
+    """Safety turns are formatted as a placeholder without the Assistant: prefix (Issue #65)."""
+    history = [
+        {"role": "user", "content": "Sinto-me muito em baixo."},
+        {"role": "assistant", "content": SAFETY_RESPONSE_PLACEHOLDER},
+    ]
+    formatted = format_user_prompt("Agora sinto-me um pouco mais calmo.", history)
+    assert "User: Sinto-me muito em baixo." in formatted
+    assert SAFETY_RESPONSE_PLACEHOLDER in formatted
+    # Must NOT attribute the safety response as something the assistant said
+    assert f"Assistant: {SAFETY_RESPONSE_PLACEHOLDER}" not in formatted
+    assert "User: Agora sinto-me um pouco mais calmo." in formatted
     assert formatted.endswith("Assistant:")

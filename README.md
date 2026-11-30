@@ -50,4 +50,14 @@ $env:CLASSIFIER_PROVIDER = "mock_unavailable"
 uvicorn src.api:app --host 127.0.0.1 --port 8000
 ```
 
+## Conversation History & Privacy (API & Demo)
+
+- **What is kept:** When a `session_id` (UUID) is provided in `POST /api/v1/check-in` (or when using the demo interface), the server retains at most the last **6 turns** (user + assistant messages) in **server memory only (RAM)**.
+- **Retention & Expiration:** Sessions expire automatically after **30 minutes** without activity.
+- **Zero Persistence:** Conversation history is **never written to disk, to JSONL audit logs, or to server logs** (in full compliance with AC-FR5.2). Requests without a `session_id` remain strictly stateless and record no history.
+- **Provider Transmission:** When a session has active history, that history is sent to the conversational LLM provider with each check-in call to maintain conversational continuity. (The Stage 2 safety classifier always screens the current message only.)
+- **Safety Turns as Placeholders:** For turns intercepted by the safety layer (crisis escalation, clinical referral, elevated concern, or fail-safe), both sides are sanitized in session memory: the user's message is replaced with `[message withheld]` and the assistant reply is stored as `[safety response]`. Raw crisis or clinical disclosures and emergency helpline numbers are never sent to the conversation model in later turns (FR3: no coaching after a crisis).
+- **Session ID Length:** `session_id` is limited to at most 64 characters (HTTP 422 if longer).
+- **Demo Page Reset:** The demo page generates a random `session_id` per conversation upon loading; clicking the **"Clear"** button starts a new conversation with a fresh `session_id`.
+
 Built with the AI workflow: see `AGENTS.md`.

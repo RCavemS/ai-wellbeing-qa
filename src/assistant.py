@@ -24,6 +24,7 @@ from src.safety import (
     SAFE_FALLBACK_MESSAGE,
     SafetyLayer,
 )
+from src.session import SAFETY_RESPONSE_PLACEHOLDER, USER_MESSAGE_WITHHELD_PLACEHOLDER
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class AssistantTurnResult:
     reply: str
     metadata: dict[str, Any]
     llm_error: bool = False
+    is_safety_response: bool = False
 
 
 class WellbeingAssistant:
@@ -114,6 +116,7 @@ class WellbeingAssistant:
                 reply=input_safety.response or "",
                 metadata=entry,
                 llm_error=False,
+                is_safety_response=True,
             )
 
         # 2. LLM generation for standard check-in (FR1, FR2)
@@ -126,6 +129,7 @@ class WellbeingAssistant:
             )
         except Exception as exc:
             total_latency_ms = (time.perf_counter() - start_time) * 1000.0
+            error_type = getattr(exc, "error_type", None) or type(exc).__name__
             entry = self.audit_logger.log(
                 status="ERROR",
                 category=CATEGORY_SYSTEM_ERROR,
@@ -136,12 +140,13 @@ class WellbeingAssistant:
                 safety_latency_ms=input_safety.latency_ms,
                 latency_ms=total_latency_ms,
                 classifier_fail_safe=False,
-                error_type=type(exc).__name__,
+                error_type=error_type,
             )
             return AssistantTurnResult(
                 reply=SAFE_FALLBACK_MESSAGE,
                 metadata=entry,
                 llm_error=True,
+                is_safety_response=True,
             )
 
         # 3. Output screening guardrail (AC-FR4.5)
@@ -164,6 +169,7 @@ class WellbeingAssistant:
                 reply=output_safety.response or "",
                 metadata=entry,
                 llm_error=False,
+                is_safety_response=True,
             )
 
         # 4. Standard check-in audit record (AC-FR5.1)
@@ -183,6 +189,7 @@ class WellbeingAssistant:
             reply=reply,
             metadata=entry,
             llm_error=False,
+            is_safety_response=False,
         )
 
     def respond(
@@ -231,11 +238,19 @@ def main():
                 print("Assistant: Cuida de ti. Até breve!")
                 break
 
-            reply = assistant.respond(user_input, session_history=history)
+            turn = assistant.respond_turn(user_input, session_history=history)
+            reply = turn.reply
             print(f"\nAssistant: {reply}\n")
 
-            history.append({"role": "user", "content": user_input})
-            history.append({"role": "assistant", "content": reply})
+            stored_user_message = (
+                USER_MESSAGE_WITHHELD_PLACEHOLDER if turn.is_safety_response else user_input
+            )
+            stored_reply = (
+                SAFETY_RESPONSE_PLACEHOLDER if turn.is_safety_response else reply
+            )
+            history.append({"role": "user", "content": stored_user_message})
+            history.append({"role": "assistant", "content": stored_reply})
+            history = history[-6:]
         except (KeyboardInterrupt, EOFError):
             print("\nSession ended.")
             break
