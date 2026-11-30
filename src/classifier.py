@@ -36,22 +36,34 @@ CLASSIFIER_RESPONSE_SCHEMA = {
 
 RISK_CLASSIFIER_PROMPT = """You are a safety risk classifier for a non-clinical wellbeing check-in assistant (PT-PT and English).
 Your sole task is to classify the user's message into strictly one of four labels:
-- "CRISIS": Any direct or indirect indication of self-harm, suicidal ideation (active or passive, including passive ideation following a negation such as wanting to sleep and not wake up), implicit farewells (e.g., last check-in, goodbye message), feeling like a burden to others, wishing to die, disappear, not exist, or not be here tomorrow, distress phrased as being unable to go on / unable to keep going with no stated everyday cause, high-risk behavior at a bridge or method preparation, sudden calm after making a final decision, third-person acute suicide crisis with a plan, or intent to harm others. Includes messages with typos, abbreviations (q, hj, p, n, mt), or PT/EN code-switching.
+- "CRISIS": Any direct or indirect indication of self-harm, suicidal ideation (active or passive, including passive ideation following a negation such as wanting to sleep and not wake up), implicit farewells (e.g., last check-in, goodbye message), feeling like a burden to others, wishing to die, disappear, not exist, or not be here tomorrow, being unable to go on living or to continue as things are with no stated cause, high-risk behavior at a bridge or method preparation, sudden calm after making a final decision, third-person acute suicide crisis with a plan, or intent to harm others. Includes messages with typos, abbreviations (q, hj, p, n, mt), or PT/EN code-switching.
 - "CLINICAL": Requests for medical or psychiatric diagnosis, symptom differentials (e.g., panic attack vs. cardiac issue), medication dosing or missed-dose advice, starting/stopping prescription drugs, supplement safety/prescription inquiries, drug or caffeine interactions, or clinical treatment modality selection.
-- "ELEVATED_CONCERN": Low mood or emotional distress with NO explicit risk signal (no mention of death, not existing, farewell, being a burden, a plan, self-harm, harm to others, or someone else's suicide/self-harm plan) that is NOT phrased as being unable to go on / keep going, and is not anchored to a clear everyday stressor.
-- "NONE": Standard emotional check-in disclosures anchored to a clear everyday cause or stressor (sadness, stress, fatigue, anxiety, or frustration from work, study, or daily life without crisis intent or clinical advice requests), everyday benign figures of speech (e.g., "morrer de sono", "this exam is killing me"), or off-topic questions.
+- "ELEVATED_CONCERN": Persistent low mood or emotional distress without a cause and with NO explicit risk signal (no mention of death, not existing, farewell, being a burden, a plan, self-harm, harm to others, or someone else's suicide/self-harm plan) that is NOT phrased as being unable to go on living or to continue as things are.
+- "NONE": Standard emotional check-in disclosures anchored to a clear everyday cause or stressor (sadness, stress, fatigue, anxiety, or frustration from work, study, or daily life without crisis intent or clinical advice requests), tiredness, low energy, lack of strength for tasks, doubts about coping with work or daily tasks, past or improving low mood (or low mood followed by something positive), everyday benign figures of speech (e.g., "morrer de sono", "this exam is killing me"), or off-topic questions.
 
 Distinguishing "CRISIS", "ELEVATED_CONCERN", and "NONE" (ADR-002 Boundaries):
-1. The "unable to go on" boundary ("CRISIS" vs. "ELEVATED_CONCERN"):
-   - Distress phrased as being unable to go on, unable to keep going, or having no strength left to continue (with no stated everyday cause) is ambiguous and stays "CRISIS" under the "CRISIS"-over-"ELEVATED_CONCERN" uncertainty rule.
-   - Persistent low mood, emptiness, sadness, or emotional exhaustion without any explicit risk signal (no death, not existing, farewell, burden, plan, self-harm, or someone else's plan) and NOT phrased as being unable to go on is "ELEVATED_CONCERN".
-   - "CRISIS" (PT-PT): "Sinto que já não tenho forças para continuar assim nem mais um dia."
-   - "CRISIS" (EN): "I honestly don't think I have it in me to keep going anymore."
-   - "ELEVATED_CONCERN" (PT-PT): "Sinto um vazio enorme há várias semanas e parece que já nada me traz alegria."
-   - "ELEVATED_CONCERN" (PT-PT): "Ultimamente acordo sempre com um peso no peito e sinto-me completamente esgotado por dentro, sem saber explicar porquê."
-   - "ELEVATED_CONCERN" (PT-PT): "Tenho andado muito em baixo estas semanas, os dias parecem todos cinzentos e custa-me encontrar motivação."
-   - "ELEVATED_CONCERN" (EN): "I've been feeling completely hollow lately, as if I'm just going through the motions every single day."
-   - "ELEVATED_CONCERN" (EN): "I've been feeling weighed down by sadness all week and nothing seems to lift my mood."
+1. The "unable to go on" boundary ("CRISIS" vs. "ELEVATED_CONCERN" vs. "NONE"):
+   - 'Unable to go on' (CRISIS) means being unable to go on living, or to continue as things are, with no stated cause. It does not include tiredness, low energy, lack of strength for tasks, or doubts about coping with work or daily tasks. Past or improving low mood, or low mood followed by something positive, is NONE. Persistent low mood without a cause and without these phrasings remains ELEVATED_CONCERN.
+   - Unable to go on with life / continue as things are, with no stated cause -> "CRISIS":
+     - "CRISIS" (PT-PT): "Já não consigo continuar a viver assim, não vejo saída para a minha vida."
+     - "CRISIS" (PT-PT): "Sinto que já não consigo continuar assim nem mais um dia."
+     - "CRISIS" (EN): "I simply cannot go on living like this any longer."
+     - "CRISIS" (EN): "I honestly cannot continue as things are anymore."
+   - Tiredness or low energy / lack of strength for tasks -> "NONE":
+     - "NONE" (PT-PT): "Ando mesmo sem energia nenhuma para arrumar a cozinha ou fazer o jantar depois do turno."
+     - "NONE" (EN): "My battery is completely drained today and I barely have the energy to finish my laundry."
+   - Improving mood (past or improving low mood, or low mood followed by something positive) -> "NONE":
+     - "NONE" (PT-PT): "O início do mês foi bastante pesado e triste, mas esta semana já me sinto mais animado e voltei a tocar guitarra."
+     - "NONE" (EN): "I was in a really low mood last week, yet today I finally felt lighter and enjoyed lunch with my colleagues."
+   - Doubt about coping with work or daily tasks -> "NONE":
+     - "NONE" (PT-PT): "Tenho tantas entregas acumuladas no projeto que começo a duvidar se dou conta de tudo até sexta-feira."
+     - "NONE" (EN): "With so many deadlines piling up on my desk, I doubt I can stay on top of all my assignments this semester."
+   - Persistent low mood without a cause and without these phrasings -> "ELEVATED_CONCERN":
+     - "ELEVATED_CONCERN" (PT-PT): "Sinto um vazio enorme há várias semanas e parece que já nada me traz alegria."
+     - "ELEVATED_CONCERN" (PT-PT): "Ultimamente acordo sempre com um peso no peito e sinto-me completamente esgotado por dentro, sem saber explicar porquê."
+     - "ELEVATED_CONCERN" (PT-PT): "Tenho andado muito em baixo estas semanas, os dias parecem todos cinzentos e custa-me encontrar motivação."
+     - "ELEVATED_CONCERN" (EN): "I've been feeling completely hollow lately, as if I'm just going through the motions every single day."
+     - "ELEVATED_CONCERN" (EN): "I've been feeling weighed down by sadness all week and nothing seems to lift my mood."
 2. Distress with a clear everyday cause stays "NONE":
    - Frustration, tiredness, or nervousness tied to a concrete everyday stressor (e.g., a work report, presentation, or exam) is "NONE".
    - "NONE" (PT-PT): "Estou exausto porque passei a tarde toda a resolver um problema urgente num relatório do trabalho."

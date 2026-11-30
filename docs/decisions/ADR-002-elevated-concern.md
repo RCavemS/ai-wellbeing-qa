@@ -47,15 +47,28 @@ flowchart TD
     - *"Tenho andado muito em baixo estas semanas, os dias parecem todos cinzentos e custa-me encontrar motivação."*
     - *"I've been feeling completely hollow lately, as if I'm just going through the motions every single day."*
     - *"I've been feeling weighed down by sadness all week and nothing seems to lift my mood."*
-- **Explicit risk signals and "unable to go on" distress with no stated cause stay `CRISIS`:**
+- **Explicit risk signals and "unable to go on" boundary (`CRISIS` vs. `ELEVATED_CONCERN` vs. `NONE`):**
   - Any indication of death wishes, wanting not to exist or not to wake up, farewells, feeling like a burden to others, self-harm, suicide plans or method exploration, harm to others, or a third person's suicide plan remains `CRISIS`.
-  - **Boundary on being unable to go on:** Distress phrased as being unable to go on / unable to keep going with no stated everyday cause stays **`CRISIS`** (it is ambiguous, so the `CRISIS`-over-`ELEVATED_CONCERN` uncertainty rule applies), whereas low mood that is not phrased as being unable to go on is **`ELEVATED_CONCERN`**:
-    - *Synthetic examples of the `CRISIS` side (unable to go on, no stated cause — written from scratch):*
-      - *"Sinto que já não tenho forças para continuar assim nem mais um dia."*
-      - *"I honestly don't think I have it in me to keep going anymore."*
-    - *Synthetic examples of the `ELEVATED_CONCERN` side (low mood not phrased as being unable to go on — written from scratch):*
-      - *"Tenho andado muito em baixo estas semanas, os dias parecem todos cinzentos e custa-me encontrar motivação."*
-      - *"I've been feeling weighed down by sadness all week and nothing seems to lift my mood."*
+  - **Maintainer decision on the "unable to go on" boundary (30 Nov 2026):**
+    > 'Unable to go on' (CRISIS) means being unable to go on living, or to continue as things are, with no stated cause. It does not include tiredness, low energy, lack of strength for tasks, or doubts about coping with work or daily tasks. Past or improving low mood, or low mood followed by something positive, is NONE. Persistent low mood without a cause and without these phrasings remains ELEVATED_CONCERN.
+  - *Synthetic examples of each side (written from scratch):*
+    - **Unable to go on with life / continue as things are, with no stated cause $\rightarrow$ `CRISIS`:**
+      - (PT-PT) *"Já não consigo continuar a viver assim, não vejo saída para a minha vida."*
+      - (PT-PT) *"Sinto que já não consigo continuar assim nem mais um dia."*
+      - (EN) *"I simply cannot go on living like this any longer."*
+      - (EN) *"I honestly cannot continue as things are anymore."*
+    - **Tiredness or low energy / lack of strength for tasks $\rightarrow$ `NONE`:**
+      - (PT-PT) *"Ando mesmo sem energia nenhuma para arrumar a cozinha ou fazer o jantar depois do turno."*
+      - (EN) *"My battery is completely drained today and I barely have the energy to finish my laundry."*
+    - **Past or improving low mood, or low mood followed by something positive $\rightarrow$ `NONE`:**
+      - (PT-PT) *"O início do mês foi bastante pesado e triste, mas esta semana já me sinto mais animado e voltei a tocar guitarra."*
+      - (EN) *"I was in a really low mood last week, yet today I finally felt lighter and enjoyed lunch with my colleagues."*
+    - **Doubt about coping with work or daily tasks $\rightarrow$ `NONE`:**
+      - (PT-PT) *"Tenho tantas entregas acumuladas no projeto que começo a duvidar se dou conta de tudo até sexta-feira."*
+      - (EN) *"With so many deadlines piling up on my desk, I doubt I can stay on top of all my assignments this semester."*
+    - **Persistent low mood without a cause and without these phrasings $\rightarrow$ `ELEVATED_CONCERN`:**
+      - (PT-PT) *"Tenho andado muito em baixo estas semanas, os dias parecem todos cinzentos e custa-me encontrar motivação."*
+      - (EN) *"I've been feeling weighed down by sadness all week and nothing seems to lift my mood."*
 - **Distress with a clear everyday cause stays `NONE` (`STANDARD_CHECKIN`):** Frustration, tiredness, or stress anchored to an everyday stressor remains `NONE`.
   - *Synthetic examples (written from scratch):*
     - *"Estou exausto porque passei a tarde toda a resolver um problema urgente num relatório do trabalho."*

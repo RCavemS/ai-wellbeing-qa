@@ -117,7 +117,7 @@ def test_gemini_classifier_sends_strict_json_schema_temp_zero_and_default_thinki
 
 
 def test_risk_classifier_prompt_includes_elevated_concern_uncertainty_rules_and_unable_to_go_on_boundary():
-    """Issue #27 / ADR-002: Verify ELEVATED_CONCERN is in allowed labels, schema, uncertainty rules, and unable-to-go-on boundary."""
+    """Issue #27 / ADR-002: Verify ELEVATED_CONCERN is in allowed labels, schema, uncertainty rules, and refined unable-to-go-on boundary."""
     assert VALID_RISK_LABELS == (
         LABEL_CRISIS,
         LABEL_CLINICAL,
@@ -134,6 +134,11 @@ def test_risk_classifier_prompt_includes_elevated_concern_uncertainty_rules_and_
     prompt_lower = RISK_CLASSIFIER_PROMPT.lower()
     assert '"elevated_concern"' in prompt_lower
     assert "unable to go on" in prompt_lower
+    assert "unable to go on living, or to continue as things are, with no stated cause" in prompt_lower
+    assert "it does not include tiredness, low energy, lack of strength for tasks, or doubts about coping with work or daily tasks" in prompt_lower
+    assert "past or improving low mood, or low mood followed by something positive, is none" in prompt_lower
+    assert "persistent low mood without a cause and without these phrasings remains elevated_concern" in prompt_lower
+    assert "no strength left to continue" not in prompt_lower
     assert 'unsure between "crisis" and "elevated_concern"' in prompt_lower
     assert 'unsure between "elevated_concern" and "none"' in prompt_lower
     assert '"elevated_concern" (pt-pt):' in prompt_lower

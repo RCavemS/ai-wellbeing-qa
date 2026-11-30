@@ -947,4 +947,22 @@ def test_api_session_id_over_64_characters_returns_422():
     assert secret_long_id not in response.text
 
 
+def test_demo_page_handles_elevated_concern_category():
+    """22. Issue #27: static/index.html handles ELEVATED_CONCERN with friendly title, Stage 2 label, fixed response description, and bypassed model handling."""
+    html = _INDEX_HTML_PATH.read_text(encoding="utf-8")
+
+    # Friendly title in CATEGORY_NAMES
+    assert 'ELEVATED_CONCERN: "Elevated concern"' in html
+    # Tone mapping
+    assert 'if (c.includes("ELEVATED")) return "elevated";' in html
+    # Stage 2 classifier label mapping in toView
+    assert 'classifierLabel = "ELEVATED_CONCERN";' in html
+    # Chat bubble kind and trace response description
+    assert 'elevated: "Fixed elevated-concern message"' in html
+    assert 'elevated: "Fixed elevated-concern message; no model wrote it"' in html
+    # Guard against rendering 'from the NONE model' when llm_model is NONE
+    assert 'String(v.llmModel).toUpperCase() !== "NONE"' in html
+
+
+
 
