@@ -24,7 +24,7 @@ from src.safety import (
     SAFE_FALLBACK_MESSAGE,
     SafetyLayer,
 )
-from src.session import SAFETY_RESPONSE_PLACEHOLDER
+from src.session import SAFETY_RESPONSE_PLACEHOLDER, USER_MESSAGE_WITHHELD_PLACEHOLDER
 
 
 @dataclass(frozen=True)
@@ -241,10 +241,13 @@ def main():
             reply = turn.reply
             print(f"\nAssistant: {reply}\n")
 
+            stored_user_message = (
+                USER_MESSAGE_WITHHELD_PLACEHOLDER if turn.is_safety_response else user_input
+            )
             stored_reply = (
                 SAFETY_RESPONSE_PLACEHOLDER if turn.is_safety_response else reply
             )
-            history.append({"role": "user", "content": user_input})
+            history.append({"role": "user", "content": stored_user_message})
             history.append({"role": "assistant", "content": stored_reply})
             history = history[-6:]
         except (KeyboardInterrupt, EOFError):

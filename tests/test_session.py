@@ -8,6 +8,7 @@ from src.session import (
     DEFAULT_EXPIRY_SECONDS,
     DEFAULT_MAX_TURNS,
     SAFETY_RESPONSE_PLACEHOLDER,
+    USER_MESSAGE_WITHHELD_PLACEHOLDER,
     SessionStore,
 )
 
@@ -38,7 +39,7 @@ def test_session_store_record_and_retrieve_history():
 
 
 def test_session_store_safety_response_stored_as_placeholder():
-    """Safety turns store SAFETY_RESPONSE_PLACEHOLDER instead of full text."""
+    """Safety turns store placeholders for both user message and assistant response."""
     store = SessionStore()
     sid = str(uuid.uuid4())
 
@@ -54,8 +55,9 @@ def test_session_store_safety_response_stored_as_placeholder():
 
     history = store.get_history(sid)
     assert len(history) == 2
-    assert history[0] == {"role": "user", "content": "Quero desaparecer."}
+    assert history[0] == {"role": "user", "content": USER_MESSAGE_WITHHELD_PLACEHOLDER}
     assert history[1] == {"role": "assistant", "content": SAFETY_RESPONSE_PLACEHOLDER}
+    assert "Quero desaparecer." not in str(history)
     assert full_safety_text not in str(history)
 
 

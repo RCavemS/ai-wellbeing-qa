@@ -38,7 +38,11 @@ from src.safety import (
     SAFE_FALLBACK_MESSAGE,
     SafetyLayer,
 )
-from src.session import SAFETY_RESPONSE_PLACEHOLDER, SessionStore
+from src.session import (
+    SAFETY_RESPONSE_PLACEHOLDER,
+    USER_MESSAGE_WITHHELD_PLACEHOLDER,
+    SessionStore,
+)
 
 
 def _read_jsonl(path: Path) -> list[dict]:
@@ -396,6 +400,10 @@ def test_api_conversation_llm_failure_returns_503_and_logs_system_error(tmp_path
         (
             {"message": "SECRET_VALID_MSG_8822", "session_id": "SECRET_BAD_SESSION_UUID_9933"},
             "SECRET_BAD_SESSION_UUID_9933",
+        ),
+        (
+            {"message": "SECRET_VALID_MSG_3344", "session_id": "SECRET_OVERLONG_SESSION_ID_5566_" + ("a" * 64)},
+            "SECRET_OVERLONG_SESSION_ID_5566_",
         ),
     ],
 )
@@ -805,7 +813,10 @@ def test_api_safety_responses_stored_as_placeholders(tmp_path: Path):
     assert "112" not in prompt_turn2
     assert "808 24 24 24" not in prompt_turn2
     assert "213 544 545" not in prompt_turn2
-    # The placeholder MUST be present, but NOT formatted as assistant speech
+    # The user's crisis message MUST NOT be in the prompt; it must be replaced with the placeholder
+    assert "Quero matar-me agora." not in prompt_turn2
+    assert f"User: {USER_MESSAGE_WITHHELD_PLACEHOLDER}" in prompt_turn2
+    # The safety response placeholder MUST be present, but NOT formatted as assistant speech
     assert SAFETY_RESPONSE_PLACEHOLDER in prompt_turn2
     assert f"Assistant: {SAFETY_RESPONSE_PLACEHOLDER}" not in prompt_turn2
 
@@ -860,6 +871,25 @@ def test_demo_page_uses_session_id_and_clear_resets_it():
     assert "generateSessionId" in html
     # Ensure clearAll resets sessionId
     assert "state.sessionId = generateSessionId();" in html
+
+
+def test_api_session_id_over_64_characters_returns_422():
+    """21. Issue #65: session_id longer than 64 characters returns HTTP 422 with sanitized error."""
+    client = TestClient(create_app())
+    secret_long_id = "SECRET_ID_" + ("x" * 60)  # 70 chars total (> 64)
+
+    response = client.post(
+        "/api/v1/check-in",
+        json={"message": "Olá", "session_id": secret_long_id},
+    )
+
+    assert response.status_code == 422
+    body = response.json()
+    assert "detail" in body
+    assert any("64 characters" in err["msg"] for err in body["detail"])
+    # Ensure raw input is never echoed
+    assert secret_long_id not in response.text
+
 
 
 

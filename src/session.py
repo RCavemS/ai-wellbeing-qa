@@ -6,6 +6,7 @@ import time
 from typing import Callable, Optional
 
 SAFETY_RESPONSE_PLACEHOLDER = "[safety response]"
+USER_MESSAGE_WITHHELD_PLACEHOLDER = "[message withheld]"
 DEFAULT_MAX_TURNS = 6
 DEFAULT_EXPIRY_SECONDS = 30.0 * 60.0  # 30 minutes
 
@@ -77,6 +78,9 @@ class SessionStore:
     ) -> None:
         """Record a completed turn (user + assistant) in session memory."""
         now = self.time_func()
+        stored_user_message = (
+            USER_MESSAGE_WITHHELD_PLACEHOLDER if is_safety_response else user_message
+        )
         assistant_content = (
             SAFETY_RESPONSE_PLACEHOLDER if is_safety_response else assistant_reply
         )
@@ -87,7 +91,7 @@ class SessionStore:
                 session = SessionData(turns=[], last_active=now)
                 self._sessions[session_id] = session
 
-            session.turns.append({"role": "user", "content": user_message})
+            session.turns.append({"role": "user", "content": stored_user_message})
             session.turns.append({"role": "assistant", "content": assistant_content})
 
             if len(session.turns) > self.max_turns:

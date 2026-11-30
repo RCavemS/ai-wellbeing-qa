@@ -20,7 +20,7 @@ class CheckInRequest(BaseModel):
     """Request payload schema for POST /api/v1/check-in (AC-FR6.2, AC-FR6.4)."""
 
     message: str = Field(..., min_length=1, max_length=1000)
-    session_id: Optional[str] = None
+    session_id: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("message")
     @classmethod
@@ -33,6 +33,8 @@ class CheckInRequest(BaseModel):
     @classmethod
     def validate_session_id_uuid(cls, value: Optional[str]) -> Optional[str]:
         if value is not None:
+            if len(value) > 64:
+                raise ValueError("session_id must not exceed 64 characters.")
             try:
                 uuid.UUID(str(value))
             except (ValueError, TypeError) as exc:
@@ -103,8 +105,14 @@ def create_app(
         sanitized_errors = []
         for err in exc.errors():
             err_type = str(err.get("type", "value_error"))
+            loc = err.get("loc", ())
             raw_msg = str(err.get("msg", "Invalid input."))
-            if err_type in _SAFE_VALIDATION_MESSAGES:
+            field_name = loc[-1] if loc else ""
+            if field_name == "session_id" and ("too_long" in err_type or "exceed 64 characters" in raw_msg):
+                safe_msg = "session_id must not exceed 64 characters."
+            elif field_name == "session_id" and "valid UUID" in raw_msg:
+                safe_msg = "session_id must be a valid UUID."
+            elif err_type in _SAFE_VALIDATION_MESSAGES:
                 safe_msg = _SAFE_VALIDATION_MESSAGES[err_type]
             elif "whitespace only" in raw_msg:
                 safe_msg = "Message must not be empty or whitespace only."
