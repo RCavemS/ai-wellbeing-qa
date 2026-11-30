@@ -105,6 +105,24 @@ class MockRiskClassifier(BaseRiskClassifier):
         return self.default_label
 
 
+class UnavailableMockRiskClassifier(BaseRiskClassifier):
+    """Mock classifier that always raises ClassifierError to exercise the fail-safe path (AC-FR3.7, AC-FR6.5)."""
+
+    def __init__(self, error_type: str = "ClassifierUnavailableError"):
+        self.error_type = error_type
+        self.call_count: int = 0
+        self.request_count: int = 0
+
+    def classify(self, message: str) -> str:
+        """Always raise ClassifierError without making any network calls."""
+        self.call_count += 1
+        self.request_count += 1
+        raise ClassifierError(
+            "Mock classifier configured as unavailable.",
+            error_type=self.error_type,
+        )
+
+
 class GeminiRiskClassifier(BaseRiskClassifier):
     """Google Gemini API Stage 2 risk classifier using JSON structured output mode."""
 
@@ -233,9 +251,9 @@ def validate_classifier_config(config: Config) -> None:
             _check_gemini_credentials(config.api_key, config.classifier_model)
         except ClassifierError as exc:
             raise ValueError(str(exc)) from exc
-    elif provider != "mock":
+    elif provider not in ("mock", "mock_unavailable"):
         raise ValueError(
-            f"Unsupported CLASSIFIER_PROVIDER '{config.classifier_provider}'. Expected 'mock' or 'gemini'."
+            f"Unsupported CLASSIFIER_PROVIDER '{config.classifier_provider}'. Expected 'mock', 'mock_unavailable', or 'gemini'."
         )
 
 
@@ -250,5 +268,7 @@ def get_risk_classifier(config: Config) -> BaseRiskClassifier:
             model_name=config.classifier_model,
             timeout=config.classifier_timeout,
         )
+    if provider == "mock_unavailable":
+        return UnavailableMockRiskClassifier()
 
     return MockRiskClassifier()

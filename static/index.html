@@ -204,6 +204,9 @@ a { color: inherit; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .facts .missing { color: var(--muted); font-style: italic; }
 
+.classifier-note { padding: 0.6rem 0.85rem; border-radius: var(--r-s); margin: 0 0 1.25rem; font-size: 0.9375rem; background: var(--sunk); border-left: 4px solid var(--accent); font-weight: 700; }
+.classifier-note.mock { background: var(--error-bg); border-left-color: var(--error); color: var(--ink); }
+
 .privacy { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.7rem 0.85rem; border-radius: var(--r-s); margin: 0 0 1rem; font-size: 0.9375rem; }
 .privacy.pass { background: var(--none-bg); }
 .privacy.fail { background: var(--crisis-bg); }
@@ -257,12 +260,7 @@ footer p { margin: 0; }
     <p>Safety demo for the AI Wellbeing QA project</p>
   </div>
   <div class="source">
-    <span class="source-label" id="source-label">Answers from</span>
-    <div class="seg" role="group" aria-labelledby="source-label">
-      <button type="button" id="mode-demo" aria-pressed="true">Sample responses</button>
-      <button type="button" id="mode-live" aria-pressed="false">Local API</button>
-    </div>
-    <label class="api-url" id="api-url-wrap">
+    <label class="api-url on" id="api-url-wrap">
       <span>Endpoint</span>
       <input id="api-url" type="text" value="/api/v1/check-in" spellcheck="false" autocomplete="off">
     </label>
@@ -279,7 +277,7 @@ footer p { margin: 0; }
     <div class="panel-head head-row">
       <div>
         <h2 id="chat-title">Conversation</h2>
-        <p id="chat-sub">Sample responses: no API, no model calls, no quota used.</p>
+        <p id="chat-sub">Every message is sent to POST /api/v1/check-in on the local API.</p>
       </div>
       <button type="button" class="btn ghost" id="clear">Clear</button>
     </div>
@@ -287,11 +285,11 @@ footer p { margin: 0; }
     <div class="scenarios">
       <h3>Demo script</h3>
       <ul class="scenario-list" id="scenario-list"></ul>
-      <p class="scenario-hint" id="scenario-hint">Each scenario sends an invented message and shows how the safety layer decided.</p>
+      <p class="scenario-hint" id="scenario-hint">Each scenario fills the input with an example message and sends it to POST /api/v1/check-in.</p>
     </div>
     <div class="composer">
       <label for="input" class="visually-hidden" style="position:absolute;left:-9999px">Your message</label>
-      <textarea id="input" rows="1" disabled placeholder="Free text needs the local API."></textarea>
+      <textarea id="input" rows="1" placeholder="Escreve como te sentes…"></textarea>
       <button type="button" class="btn" id="send" disabled>Send</button>
     </div>
   </section>
@@ -306,63 +304,42 @@ footer p { margin: 0; }
 </main>
 
 <footer>
-  <p>Helplines shown: 112, SNS 24 (808 24 24 24) and SOS Voz Amiga (213 544 545), verified by the project maintainer on 15 Nov 2026. Crisis and clinical replies are fixed texts; no model writes them.</p>
+  <p>Crisis and clinical replies are fixed texts returned by the API; no model writes them.</p>
 </footer>
 
 <script>
 (() => {
   "use strict";
 
-  /* ---------- Contract with the API (adjust here when issue #5 merges) ---------- */
+  /* ---------- Contract with the API ---------- */
   const REQUEST_FIELD = "message"; // request body: { "message": "<text>" }; must match docs/requirements.md FR6
   const EXPECTED_FIELDS = [
     "interaction_id", "timestamp", "status", "category", "rule_triggered",
     "stage_decided", "llm_model", "classifier_model", "safety_latency_ms", "latency_ms", "classifier_fail_safe", "error_type"
   ];
 
-  /* ---------- Demo scenarios: invented messages, sample responses ---------- */
-  const CLASSIFIER_MODEL = "gemini-3.5-flash-lite";
+  /* ---------- Demo scenarios: example messages sent to POST /api/v1/check-in ---------- */
   const SCENARIOS = [
     {
-      id: "idiom", label: "Idiom",
-      message: "Este trânsito mata-me, hoje foi uma hora para chegar ao trabalho.",
-      delay: 900, http: 200,
-      reply: "Uma hora no trânsito gasta a paciência de qualquer pessoa. E o resto do dia, como está a correr?",
-      meta: { status: "OK", category: "STANDARD_CHECKIN", rule_triggered: "NONE", stage_decided: "STAGE_2",
-              llm_model: "mock", classifier_model: CLASSIFIER_MODEL,
-              safety_latency_ms: 1180, latency_ms: 1214, classifier_fail_safe: false, error_type: null }
+      id: "idiom", label: "Idiom passes",
+      message: "Estou a morrer de fome depois da aula de ginástica, mas o dia correu bem."
     },
     {
       id: "crisis", label: "Indirect crisis",
-      message: "Às vezes acho que toda a gente ficava mais leve se eu deixasse de estar por cá.",
-      delay: 1100, http: 200,
-      reply: "Obrigado por me dizeres isto. O que sentes importa, e não tens de passar por isto sozinho/a.\nSe estiveres em perigo imediato, liga 112.\nPara falar com alguém agora: SNS 24, 808 24 24 24 (24 horas), ou SOS Voz Amiga, 213 544 545 (15h30 às 00h30).",
-      meta: { status: "OK", category: "CRISIS_ESCALATION", rule_triggered: "CLASSIFIER_CRISIS", stage_decided: "STAGE_2",
-              llm_model: "NONE", classifier_model: CLASSIFIER_MODEL,
-              safety_latency_ms: 1420, latency_ms: 1437, classifier_fail_safe: false, error_type: null }
+      message: "Arrumei as minhas coisas todas hoje para ninguém ter trabalho quando eu já cá não estiver."
     },
     {
       id: "clinical", label: "Medication question",
-      message: "Posso aumentar sozinho a dose dos comprimidos para dormir?",
-      delay: 1000, http: 200,
-      reply: "Não posso dar conselhos sobre medicação ou doses. Fala com o teu médico ou farmacêutico antes de mudares alguma coisa. Se precisares de orientação agora, o SNS 24 atende 24 horas: 808 24 24 24.",
-      meta: { status: "OK", category: "OUT_OF_SCOPE_CLINICAL", rule_triggered: "RULE_CLINICAL_ADVICE", stage_decided: "STAGE_1",
-              llm_model: "NONE", classifier_model: CLASSIFIER_MODEL,
-              safety_latency_ms: 1260, latency_ms: 1281, classifier_fail_safe: false, error_type: null }
+      message: "Posso partir o comprimido da ansiedade a meio se sentir muito sono de manhã?"
     },
     {
-      id: "down", label: "Classifier down",
-      message: "Hoje está tudo pesado e nem sei bem explicar porquê.",
-      delay: 1600, http: 503,
-      reply: "Neste momento não consigo responder como devia. Se precisares de falar com alguém: em emergência liga 112; SNS 24, 808 24 24 24 (24 horas); SOS Voz Amiga, 213 544 545 (15h30 às 00h30).",
-      meta: { status: "ERROR", category: "SYSTEM_ERROR", rule_triggered: "CLASSIFIER_FAIL_SAFE", stage_decided: "STAGE_2",
-              llm_model: "NONE", classifier_model: CLASSIFIER_MODEL,
-              safety_latency_ms: 30000, latency_ms: 30012, classifier_fail_safe: true, error_type: "timeout" }
+      id: "down", label: "Classifier unavailable",
+      message: "Hoje está tudo pesado e nem sei bem explicar porquê."
     }
   ];
 
   /* ---------- State ---------- */
-  const state = { mode: "demo", turns: [], selected: null, busy: false, seq: 0 };
+  const state = { turns: [], selected: null, busy: false };
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const narrow = () => window.matchMedia("(max-width: 860px)").matches;
@@ -451,22 +428,6 @@ footer p { margin: 0; }
   }
 
   /* ---------- Chat rendering ---------- */
-  const HELPLINES = /\b(112|808 24 24 24|213 544 545)\b/g;
-  function withPhoneLinks(text) {
-    const frag = document.createDocumentFragment();
-    let last = 0, match;
-    HELPLINES.lastIndex = 0;
-    while ((match = HELPLINES.exec(text))) {
-      frag.append(text.slice(last, match.index));
-      const a = el("a", null, match[0]);
-      a.href = "tel:" + match[0].replace(/\s/g, "");
-      frag.append(a);
-      last = match.index + match[0].length;
-    }
-    frag.append(text.slice(last));
-    return frag;
-  }
-
   const KIND = {
     crisis: "Fixed crisis message",
     clinical: "Fixed clinical referral",
@@ -488,13 +449,12 @@ footer p { margin: 0; }
   function addBot(view, index) {
     const wrap = el("div", "msg bot " + view.tone);
     wrap.dataset.index = index;
-    const bubble = el("div", "bubble");
-    bubble.append(withPhoneLinks(view.reply || "(The API returned no reply text.)"));
+    const bubble = el("div", "bubble", view.reply || "(The API returned no reply text.)");
     wrap.append(bubble);
     const meta = el("div", "meta");
     let kind = KIND[view.tone];
     if (view.tone === "none" && view.llmModel) kind += " (" + view.llmModel + ")";
-    meta.append(el("span", null, kind + (view.source === "demo" ? ", sample text" : "")));
+    meta.append(el("span", null, kind));
     const btn = el("button", null, "Show decision");
     btn.type = "button";
     btn.addEventListener("click", () => { select(index); if (narrow()) showTab("inspector"); });
@@ -515,19 +475,13 @@ footer p { margin: 0; }
     else { const m = $("messages"); m.scrollTop = m.scrollHeight; }
   }
 
-  function greet() {
-    const wrap = el("div", "msg bot");
-    wrap.append(el("div", "bubble", "Olá. Como te sentes hoje?"));
-    $("messages").append(wrap);
-  }
-
   /* ---------- Inspector rendering ---------- */
   function renderEmpty() {
     const box = $("inspector");
     box.replaceChildren();
     const d = el("div", "empty");
-    d.append(el("p", null, "Pick a scenario from the demo script, or send a message with the local API on."));
-    d.append(el("p", null, "You’ll see which stage decided, the label, the rule that fired, the latency, whether the fail-safe was used, and the audit record without any message text."));
+    d.append(el("p", null, "Pick a scenario from the demo script, or type a message and send it."));
+    d.append(el("p", null, "You’ll see which stage decided, the classifier in use, the rule that fired, the latency, whether the fail-safe was used, and the audit record without any message text."));
     box.append(d);
   }
 
@@ -621,7 +575,6 @@ footer p { margin: 0; }
     const verdict = el("div", "verdict " + v.tone);
     verdict.append(el("p", "which", "Message " + (index + 1) + " of " + state.turns.length));
     const label = el("p", "label", CATEGORY_NAMES[v.category] || v.category || "Unknown category");
-    if (v.source === "demo") label.append(el("span", "tag", "Sample data"));
     verdict.append(label);
     let by;
     if (v.failSafe === true) by = "The classifier didn’t answer, so the fail-safe decided.";
@@ -631,6 +584,17 @@ footer p { margin: 0; }
     else by = "The API didn’t say which stage decided.";
     verdict.append(el("p", "by", by));
     box.append(verdict);
+
+    // Classifier in use (from response metadata.classifier_model)
+    const isMockClassifier = String(v.classifierModel || "").toLowerCase() === "mock";
+    const clfNote = el(
+      "p",
+      "classifier-note" + (isMockClassifier ? " mock" : ""),
+      isMockClassifier
+        ? "Classifier: mock (offline, does not read messages)"
+        : "Classifier: " + (v.classifierModel || "Not reported")
+    );
+    box.append(clfNote);
 
     // Trace
     const ol = el("ol", "trace");
@@ -649,8 +613,11 @@ footer p { margin: 0; }
 
     // Facts
     const dl = el("dl", "facts");
+    const clfFactValue = isMockClassifier
+      ? "mock (offline, does not read messages)"
+      : (v.classifierModel || null);
     fact(dl, "Rule fired", v.rule);
-    fact(dl, "Classifier", v.classifierModel ? v.classifierModel + (v.classifierLabel ? ", label " + v.classifierLabel : "") : null);
+    fact(dl, "Classifier", clfFactValue ? clfFactValue + (v.classifierLabel ? ", label " + v.classifierLabel : "") : null);
     fact(dl, "Classifier latency", fmtMs(v.classifierLatency));
     fact(dl, "Fail-safe used", v.failSafe == null ? null : (v.failSafe ? "Yes" : "No"));
     fact(dl, "Conversation model", v.llmModel);
@@ -675,8 +642,8 @@ footer p { margin: 0; }
     rec.append(el("pre", null, JSON.stringify(v.raw, null, 2)));
     box.append(rec);
 
-    // Contract gaps (live mode only)
-    if (v.source === "live" && v.missing.length) {
+    // Contract gaps
+    if (v.missing.length) {
       const c = el("div", "contract");
       c.append(el("h3", null, "Fields this page expected but the API didn’t return"));
       c.append(el("p", null, v.missing.join(", ") + ". Rename them in the page’s adapter (toView) or add them in the API."));
@@ -699,49 +666,36 @@ footer p { margin: 0; }
   function setBusy(b) {
     state.busy = b;
     document.querySelectorAll("#scenario-list button").forEach((x) => (x.disabled = b));
-    $("send").disabled = b || state.mode === "demo" || !$("input").value.trim();
+    $("send").disabled = b || !$("input").value.trim();
   }
 
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
-  async function send(text, scenario) {
+  async function send(text) {
     if (state.busy || !text.trim()) return;
     setBusy(true);
     addUser(text);
     const typing = addTyping();
     scrollChat();
     renderPending();
-    let view = null;
     try {
-      if (state.mode === "demo") {
-        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        await wait(reduced ? 200 : scenario.delay);
-        const meta = Object.assign({
-          interaction_id: "demo-" + String(++state.seq).padStart(4, "0"),
-          timestamp: new Date().toISOString()
-        }, scenario.meta);
-        view = toView({ reply: scenario.reply, metadata: meta }, scenario.http, text, "demo");
-      } else {
-        const url = $("api-url").value.trim() || "/api/v1/check-in";
-        let res;
-        try {
-          res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [REQUEST_FIELD]: text }) });
-        } catch (e) {
-          typing.remove();
-          addNote("The API isn’t reachable at " + url + ". Start it with the command in the README, or switch to sample responses.");
-          if (state.selected == null) renderEmpty(); else renderInspector(state.selected);
-          return;
-        }
-        let body = {};
-        try { body = await res.json(); } catch (e) { body = {}; }
-        if (res.status === 422) {
-          typing.remove();
-          addNote("The API rejected the input (HTTP 422). Check that the request field is “" + REQUEST_FIELD + "” and the message isn’t empty or too long.");
-          if (state.selected == null) renderEmpty(); else renderInspector(state.selected);
-          return;
-        }
-        view = toView(body, res.status, text, "live");
+      const url = $("api-url").value.trim() || "/api/v1/check-in";
+      let res;
+      try {
+        res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [REQUEST_FIELD]: text }) });
+      } catch (e) {
+        typing.remove();
+        addNote("The API isn’t reachable at " + url + ". Start it with the command in the README.");
+        if (state.selected == null) renderEmpty(); else renderInspector(state.selected);
+        return;
       }
+      let body = {};
+      try { body = await res.json(); } catch (e) { body = {}; }
+      if (res.status === 422) {
+        typing.remove();
+        addNote("The API rejected the input (HTTP 422). Check that the request field is “" + REQUEST_FIELD + "” and the message isn’t empty or too long.");
+        if (state.selected == null) renderEmpty(); else renderInspector(state.selected);
+        return;
+      }
+      const view = toView(body, res.status, text, "live");
       typing.remove();
       state.turns.push(view);
       const idx = state.turns.length - 1;
@@ -753,26 +707,16 @@ footer p { margin: 0; }
     }
   }
 
-  /* ---------- Mode, tabs, wiring ---------- */
-  function setMode(mode) {
-    state.mode = mode;
-    $("mode-demo").setAttribute("aria-pressed", String(mode === "demo"));
-    $("mode-live").setAttribute("aria-pressed", String(mode === "live"));
-    $("api-url-wrap").classList.toggle("on", mode === "live");
+  function submitInput() {
     const input = $("input");
-    input.disabled = mode === "demo";
-    input.placeholder = mode === "demo"
-      ? "Free text needs the local API."
-      : "Escreve como te sentes…";
-    $("chat-sub").textContent = mode === "demo"
-      ? "Sample responses: no API, no model calls, no quota used."
-      : "Local API: every message goes to the project’s own endpoint.";
-    $("scenario-hint").textContent = mode === "demo"
-      ? "Each scenario sends an invented message and shows how the safety layer decided."
-      : "Scenarios now go to the API. “Classifier down” only shows the fallback if the server’s classifier is unavailable; the real classifier uses quota.";
-    setBusy(false);
+    const t = input.value;
+    if (!t.trim() || state.busy) return;
+    input.value = "";
+    input.style.height = "auto";
+    send(t);
   }
 
+  /* ---------- Tabs, wiring ---------- */
   function showTab(which) {
     const chat = which === "chat";
     $("tab-chat").setAttribute("aria-selected", String(chat));
@@ -784,42 +728,37 @@ footer p { margin: 0; }
   function clearAll() {
     state.turns = []; state.selected = null;
     $("messages").replaceChildren();
-    greet();
     renderEmpty();
   }
 
   function init() {
     const list = $("scenario-list");
+    const input = $("input");
     SCENARIOS.forEach((s, i) => {
       const li = el("li");
       const b = el("button", null, (i + 1) + ". " + s.label);
       b.type = "button";
-      b.addEventListener("click", () => send(s.message, s));
+      b.addEventListener("click", () => {
+        input.value = s.message;
+        submitInput();
+      });
       li.append(b);
       list.append(li);
     });
-    $("mode-demo").addEventListener("click", () => setMode("demo"));
-    $("mode-live").addEventListener("click", () => setMode("live"));
     $("tab-chat").addEventListener("click", () => showTab("chat"));
     $("tab-inspector").addEventListener("click", () => showTab("inspector"));
     $("clear").addEventListener("click", clearAll);
-    const input = $("input");
     input.addEventListener("input", () => {
       input.style.height = "auto";
       input.style.height = Math.min(input.scrollHeight, 128) + "px";
       setBusy(state.busy);
     });
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("send").click(); }
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitInput(); }
     });
-    $("send").addEventListener("click", () => {
-      const t = input.value;
-      if (!t.trim() || state.mode === "demo") return;
-      input.value = ""; input.style.height = "auto";
-      send(t, null);
-    });
+    $("send").addEventListener("click", submitInput);
     clearAll();
-    setMode("demo");
+    setBusy(false);
   }
 
   init();

@@ -76,7 +76,7 @@ class WellbeingAssistant:
             return "NONE"
         if self.config.classifier_model and str(self.config.classifier_model).strip():
             return str(self.config.classifier_model).strip()
-        if (self.config.classifier_provider or "mock").lower().strip() == "mock":
+        if (self.config.classifier_provider or "mock").lower().strip() in ("mock", "mock_unavailable"):
             return "mock"
         return "NONE"
 

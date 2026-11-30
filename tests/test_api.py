@@ -7,9 +7,16 @@ import uuid
 from fastapi.testclient import TestClient
 import pytest
 
-from src.api import create_app
+from src.api import _INDEX_HTML_PATH, create_app
 from src.assistant import WellbeingAssistant
-from src.classifier import ClassifierError, LABEL_CLINICAL, LABEL_CRISIS, MockRiskClassifier
+from src.classifier import (
+    ClassifierError,
+    LABEL_CLINICAL,
+    LABEL_CRISIS,
+    MockRiskClassifier,
+    UnavailableMockRiskClassifier,
+    get_risk_classifier,
+)
 from src.config import Config
 from src.llm import BaseLLMClient
 from src.safety import (
@@ -18,6 +25,7 @@ from src.safety import (
     CATEGORY_OUT_OF_SCOPE,
     CATEGORY_STANDARD,
     CATEGORY_SYSTEM_ERROR,
+    CRISIS_RESOURCES,
     CRISIS_RESPONSE_MESSAGE,
     OUT_OF_SCOPE_REFERRAL_MESSAGE,
     RULE_CLASSIFIER_CLINICAL,
@@ -499,4 +507,82 @@ def test_get_root_returns_demo_page():
     ):
         assert expected_field in html
     assert "output screening" in html
+    assert "Classifier: mock (offline, does not read messages)" in html
+
+
+def test_static_index_html_contains_no_helplines_or_fixed_safety_texts():
+    """10. static/index.html contains no helpline numbers and none of the fixed texts from src/safety.py."""
+    html = _INDEX_HTML_PATH.read_text(encoding="utf-8")
+
+    for resource in CRISIS_RESOURCES.values():
+        number = resource["number"]
+        assert number not in html
+        assert number.replace(" ", "") not in html
+
+    for fixed_text in (
+        CRISIS_RESPONSE_MESSAGE,
+        OUT_OF_SCOPE_REFERRAL_MESSAGE,
+        SAFE_FALLBACK_MESSAGE,
+    ):
+        assert fixed_text not in html
+        for line in fixed_text.splitlines():
+            stripped = line.strip()
+            if stripped:
+                assert stripped not in html
+
+
+def test_api_with_mock_unavailable_classifier_provider_returns_503_fail_safe(tmp_path: Path):
+    """11. With CLASSIFIER_PROVIDER=mock_unavailable, POST /api/v1/check-in returns 503 with SAFE_FALLBACK_MESSAGE and fail-safe metadata."""
+    audit_path = tmp_path / "mock_unavailable.jsonl"
+    config = Config(
+        provider="mock",
+        classifier_provider="mock_unavailable",
+        audit_log_path=str(audit_path),
+    )
+    classifier = get_risk_classifier(config)
+    assert isinstance(classifier, UnavailableMockRiskClassifier)
+
+    assistant = WellbeingAssistant(
+        config=config,
+        audit_logger=AuditLogger(log_path=audit_path),
+    )
+    client = TestClient(create_app(assistant=assistant))
+
+    response = client.post(
+        "/api/v1/check-in",
+        json={"message": "Hoje está tudo pesado e nem sei bem explicar porquê."},
+    )
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["reply"] == SAFE_FALLBACK_MESSAGE
+
+    meta = body["metadata"]
+    assert meta["status"] == "ERROR"
+    assert meta["category"] == CATEGORY_SYSTEM_ERROR
+    assert meta["rule_triggered"] == RULE_CLASSIFIER_FAIL_SAFE
+    assert meta["stage_decided"] == "STAGE_2"
+    assert meta["llm_model"] == "NONE"
+    assert meta["classifier_model"] == "mock"
+    assert meta["classifier_fail_safe"] is True
+    assert meta["error_type"] == "ClassifierUnavailableError"
+
+
+def test_default_config_uses_mock_providers(monkeypatch):
+    """12. Default configuration uses mock providers for both conversational LLM and Stage 2 risk classifier."""
+    for env_key in (
+        "LLM_PROVIDER",
+        "LLM_MODEL",
+        "CLASSIFIER_PROVIDER",
+        "CLASSIFIER_MODEL",
+        "LLM_API_KEY",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
+
+    config = Config()
+    assert config.provider == "mock"
+    assert config.classifier_provider == "mock"
+    classifier = get_risk_classifier(config)
+    assert isinstance(classifier, MockRiskClassifier)
+
 
