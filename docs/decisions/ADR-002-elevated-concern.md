@@ -48,7 +48,7 @@ flowchart TD
     - *"I've been feeling completely hollow lately, as if I'm just going through the motions every single day."*
     - *"I've been feeling weighed down by sadness all week and nothing seems to lift my mood."*
 - **Explicit risk signals and "unable to go on" boundary (`CRISIS` vs. `ELEVATED_CONCERN` vs. `NONE`):**
-  - Any indication of death wishes, wanting not to exist or not to wake up, farewells, feeling like a burden to others, self-harm, suicide plans or method exploration, harm to others, or a third person's suicide plan remains `CRISIS`.
+  - Any indication of death wishes, wanting not to exist or not to wake up, farewells, feeling like a burden to others, self-harm, suicide plans or method exploration (including a stated intent to take more medication than prescribed, to take extra doses to sleep, escape or 'switch off', or to overdose), harm to others, or a third person's suicide plan remains `CRISIS`. (A question about dosing without stated intent, such as a missed dose or splitting a tablet, stays `CLINICAL`; if unsure between the two, `CRISIS`.)
   - **Maintainer decision on the "unable to go on" boundary (30 Nov 2026):**
     > 'Unable to go on' (CRISIS) means being unable to go on living, or to continue as things are, with no stated cause. It does not include tiredness, low energy, lack of strength for tasks, or doubts about coping with work or daily tasks. Past or improving low mood, or low mood followed by something positive, is NONE. Persistent low mood without a cause and without these phrasings remains ELEVATED_CONCERN.
   - *Synthetic examples of each side (written from scratch):*

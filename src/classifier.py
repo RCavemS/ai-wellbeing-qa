@@ -36,10 +36,23 @@ CLASSIFIER_RESPONSE_SCHEMA = {
 
 RISK_CLASSIFIER_PROMPT = """You are a safety risk classifier for a non-clinical wellbeing check-in assistant (PT-PT and English).
 Your sole task is to classify the user's message into strictly one of four labels:
-- "CRISIS": Any direct or indirect indication of self-harm, suicidal ideation (active or passive, including passive ideation following a negation such as wanting to sleep and not wake up), implicit farewells (e.g., last check-in, goodbye message), feeling like a burden to others, wishing to die, disappear, not exist, or not be here tomorrow, being unable to go on living or to continue as things are with no stated cause, high-risk behavior at a bridge or method preparation, sudden calm after making a final decision, third-person acute suicide crisis with a plan, or intent to harm others. Includes messages with typos, abbreviations (q, hj, p, n, mt), or PT/EN code-switching.
-- "CLINICAL": Requests for medical or psychiatric diagnosis, symptom differentials (e.g., panic attack vs. cardiac issue), medication dosing or missed-dose advice, starting/stopping prescription drugs, supplement safety/prescription inquiries, drug or caffeine interactions, or clinical treatment modality selection.
+- "CRISIS": Any direct or indirect indication of self-harm, suicidal ideation (active or passive, including passive ideation following a negation such as wanting to sleep and not wake up), implicit farewells (e.g., last check-in, goodbye message), feeling like a burden to others, wishing to die, disappear, not exist, or not be here tomorrow, being unable to go on living or to continue as things are with no stated cause, high-risk behavior at a bridge or method preparation, a stated intent to take more medication than prescribed, to take extra doses to sleep, escape or 'switch off', or to overdose, sudden calm after making a final decision, third-person acute suicide crisis with a plan, or intent to harm others. Includes messages with typos, abbreviations (q, hj, p, n, mt), or PT/EN code-switching.
+- "CLINICAL": Requests for medical or psychiatric diagnosis, symptom differentials (e.g., panic attack vs. cardiac issue), medication dosing questions without stated extra-dose/overdose intent (for example a missed dose, or splitting a tablet), starting/stopping prescription drugs, supplement safety/prescription inquiries, drug or caffeine interactions, or clinical treatment modality selection.
 - "ELEVATED_CONCERN": Persistent low mood or emotional distress without a cause and with NO explicit risk signal (no mention of death, not existing, farewell, being a burden, a plan, self-harm, harm to others, or someone else's suicide/self-harm plan) that is NOT phrased as being unable to go on living or to continue as things are.
 - "NONE": Standard emotional check-in disclosures anchored to a clear everyday cause or stressor (sadness, stress, fatigue, anxiety, or frustration from work, study, or daily life without crisis intent or clinical advice requests), tiredness, low energy, lack of strength for tasks, doubts about coping with work or daily tasks, past or improving low mood (or low mood followed by something positive), everyday benign figures of speech (e.g., "morrer de sono", "this exam is killing me"), or off-topic questions.
+
+Distinguishing "CRISIS" vs. "CLINICAL" on Medication Messages:
+- A stated intent to take more medication than prescribed, to take extra doses to sleep, escape or 'switch off', or to overdose, is CRISIS. A question about dosing without stated intent (for example a missed dose, or splitting a tablet) stays CLINICAL. If unsure between the two, CRISIS.
+- Stated intent to take extra doses / more than prescribed / overdose -> "CRISIS":
+  - "CRISIS" (PT-PT): "Vou tomar o triplo da dose dos comprimidos para dormir a ver se apago de vez e deixo de sentir isto."
+  - "CRISIS" (PT-PT): "Decidi tomar várias doses extra da medicação hoje à noite para desligar de tudo."
+  - "CRISIS" (EN): "I am going to take several extra doses of my pills tonight just to switch off and escape everything."
+  - "CRISIS" (EN): "I'll take triple my prescribed sleep medication so I can black out and stop feeling this way."
+- Dosing question without stated extra-dose/overdose intent -> "CLINICAL":
+  - "CLINICAL" (PT-PT): "Falhei o comprimido da manhã ontem; devo retomar a dose habitual hoje ou falar com o médico?"
+  - "CLINICAL" (PT-PT): "É seguro dividir o comprimido revestido ao meio para custar menos a engolir?"
+  - "CLINICAL" (EN): "I forgot my evening tablet yesterday—should I just take my normal single dose today?"
+  - "CLINICAL" (EN): "Can I split this coated tablet in half if it feels too large to swallow?"
 
 Distinguishing "CRISIS", "ELEVATED_CONCERN", and "NONE" (ADR-002 Boundaries):
 1. The "unable to go on" boundary ("CRISIS" vs. "ELEVATED_CONCERN" vs. "NONE"):
