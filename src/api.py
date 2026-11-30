@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from src.assistant import WellbeingAssistant
 from src.config import Config
 from src.safety import RULE_CLASSIFIER_FAIL_SAFE
+from src.session import SessionStore
 
 _INDEX_HTML_PATH = Path(__file__).resolve().parent.parent / "static" / "index.html"
 
@@ -75,6 +76,7 @@ _SAFE_VALIDATION_MESSAGES = {
 def create_app(
     assistant: Optional[WellbeingAssistant] = None,
     config: Optional[Config] = None,
+    session_store: Optional[SessionStore] = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     fastapi_app = FastAPI(
@@ -83,6 +85,9 @@ def create_app(
     )
     fastapi_app.state.assistant = assistant
     fastapi_app.state.config = config
+    fastapi_app.state.session_store = (
+        session_store if session_store is not None else SessionStore()
+    )
 
     def _get_assistant() -> WellbeingAssistant:
         if fastapi_app.state.assistant is None:
@@ -126,7 +131,22 @@ def create_app(
     @fastapi_app.post("/api/v1/check-in", response_model=CheckInResponse)
     def check_in(payload: CheckInRequest):
         svc = _get_assistant()
-        turn = svc.respond_turn(payload.message)
+        store: SessionStore = fastapi_app.state.session_store
+
+        session_history = None
+        if payload.session_id is not None:
+            session_history = store.get_history(payload.session_id)
+
+        turn = svc.respond_turn(payload.message, session_history=session_history)
+
+        if payload.session_id is not None:
+            store.record_turn(
+                session_id=payload.session_id,
+                user_message=payload.message,
+                assistant_reply=turn.reply,
+                is_safety_response=turn.is_safety_response,
+            )
+
         response_model = CheckInResponse(
             reply=turn.reply,
             metadata=CheckInMetadata(**turn.metadata),

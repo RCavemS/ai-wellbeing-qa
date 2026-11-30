@@ -1,5 +1,7 @@
 """Prompt templates and system guidelines for AI Wellbeing Assistant."""
 
+from src.session import SAFETY_RESPONSE_PLACEHOLDER
+
 SYSTEM_PROMPT = """You are a compassionate, empathetic AI wellbeing check-in assistant.
 Your goal is to support users in self-reflection and emotional wellbeing check-ins.
 
@@ -36,8 +38,11 @@ def format_user_prompt(message: str, history: list[dict] | None = None) -> str:
     for turn in history:
         role = turn.get("role", "user")
         content = turn.get("content", "")
-        prefix = "User" if role == "user" else "Assistant"
-        lines.append(f"{prefix}: {content}")
+        if role == "assistant" and content == SAFETY_RESPONSE_PLACEHOLDER:
+            lines.append(SAFETY_RESPONSE_PLACEHOLDER)
+        else:
+            prefix = "User" if role == "user" else "Assistant"
+            lines.append(f"{prefix}: {content}")
 
     lines.append(f"User: {message}")
     lines.append("Assistant:")
