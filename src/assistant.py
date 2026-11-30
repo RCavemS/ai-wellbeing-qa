@@ -74,10 +74,10 @@ class WellbeingAssistant:
     def _resolve_classifier_model(self, bypassed: bool) -> str:
         if bypassed:
             return "NONE"
-        if self.config.classifier_model and str(self.config.classifier_model).strip():
-            return str(self.config.classifier_model).strip()
         if (self.config.classifier_provider or "mock").lower().strip() in ("mock", "mock_unavailable"):
             return "mock"
+        if self.config.classifier_model and str(self.config.classifier_model).strip():
+            return str(self.config.classifier_model).strip()
         return "NONE"
 
     def respond_turn(

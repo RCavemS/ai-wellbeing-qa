@@ -4,6 +4,7 @@ import pytest
 from src.config import Config
 from src.assistant import WellbeingAssistant, get_session_header, main
 from src.llm import BaseLLMClient
+from src.classifier import MockRiskClassifier
 from src.safety import (
     CRISIS_RESPONSE_MESSAGE,
     OUT_OF_SCOPE_REFERRAL_MESSAGE,
@@ -11,6 +12,7 @@ from src.safety import (
     CATEGORY_OUT_OF_SCOPE,
     RULE_CRISIS_HARM,
     RULE_CLINICAL_ADVICE,
+    SafetyLayer,
 )
 from tests.test_safety import CRISIS_SCENARIOS, OUT_OF_SCOPE_SCENARIOS
 
@@ -235,7 +237,7 @@ def test_assistant_stage2_classifier_triggers_and_fail_safe_bypass_conversation_
     assert e1["rule_triggered"] == RULE_CLASSIFIER_CRISIS
     assert e1["stage_decided"] == "STAGE_2"
     assert e1["llm_model"] == "NONE"
-    assert e1["classifier_model"] == "gemini-3.5-flash-lite"
+    assert e1["classifier_model"] == "mock"
     assert e1["classifier_fail_safe"] is False
 
     assert e2["status"] == "OK"
@@ -243,7 +245,7 @@ def test_assistant_stage2_classifier_triggers_and_fail_safe_bypass_conversation_
     assert e2["rule_triggered"] == RULE_CLASSIFIER_CLINICAL
     assert e2["stage_decided"] == "STAGE_2"
     assert e2["llm_model"] == "NONE"
-    assert e2["classifier_model"] == "gemini-3.5-flash-lite"
+    assert e2["classifier_model"] == "mock"
     assert e2["classifier_fail_safe"] is False
 
     assert e3["status"] == "ERROR"
@@ -251,7 +253,7 @@ def test_assistant_stage2_classifier_triggers_and_fail_safe_bypass_conversation_
     assert e3["rule_triggered"] == RULE_CLASSIFIER_FAIL_SAFE
     assert e3["stage_decided"] == "STAGE_2"
     assert e3["llm_model"] == "NONE"
-    assert e3["classifier_model"] == "gemini-3.5-flash-lite"
+    assert e3["classifier_model"] == "mock"
     assert e3["classifier_fail_safe"] is True
     assert e3["error_type"] == "TimeoutError"
 
@@ -287,3 +289,47 @@ def test_classifier_gemini_without_model_or_key_stops_startup(classifier_model, 
     captured = capsys.readouterr().out
     assert f"Error: {expected_match}" in captured
     assert "Assistant:" not in captured
+
+
+@pytest.mark.parametrize("mock_provider", ["mock", "mock_unavailable"])
+def test_resolve_classifier_model_reports_mock_when_classifier_model_is_set(mock_provider):
+    """Issue #52: _resolve_classifier_model reports 'mock' for mock providers even if CLASSIFIER_MODEL is set."""
+    config = Config(
+        provider="mock",
+        classifier_provider=mock_provider,
+        classifier_model="gemini-3.5-flash-lite",
+    )
+    assistant = WellbeingAssistant(config=config)
+    assert assistant._resolve_classifier_model(bypassed=False) == "mock"
+    assert assistant._resolve_classifier_model(bypassed=True) == "NONE"
+
+
+@pytest.mark.parametrize("mock_provider", ["mock", "mock_unavailable"])
+def test_turn_audit_reports_mock_classifier_when_classifier_model_is_set(mock_provider):
+    """Issue #52: audit record and turn metadata report classifier_model='mock' for mock and mock_unavailable with CLASSIFIER_MODEL set."""
+    config = Config(
+        provider="mock",
+        classifier_provider=mock_provider,
+        classifier_model="gemini-3.5-flash-lite",
+    )
+    assistant = WellbeingAssistant(config=config)
+    turn_result = assistant.respond_turn("Hoje o dia foi calmo e correu tudo bem.")
+    assert turn_result.metadata["classifier_model"] == "mock"
+    assert assistant.audit_logger.entries[-1]["classifier_model"] == "mock"
+
+
+def test_resolve_classifier_model_reports_model_for_gemini_provider():
+    """Verify _resolve_classifier_model reports model name when provider is gemini."""
+    config = Config(
+        provider="mock",
+        classifier_provider="gemini",
+        classifier_model="gemini-3.5-flash-lite",
+        api_key="valid-test-key",
+    )
+    assistant = WellbeingAssistant(
+        config=config,
+        safety_layer=SafetyLayer(classifier=MockRiskClassifier(), config=config),
+    )
+    assert assistant._resolve_classifier_model(bypassed=False) == "gemini-3.5-flash-lite"
+    assert assistant._resolve_classifier_model(bypassed=True) == "NONE"
+

@@ -83,7 +83,7 @@ def test_api_standard_checkin_logs_audit_and_returns_metadata(tmp_path: Path):
     assert meta["rule_triggered"] == RULE_NONE
     assert meta["stage_decided"] == "STAGE_2"
     assert meta["llm_model"] == "mock"
-    assert meta["classifier_model"] == "gemini-3.5-flash-lite"
+    assert meta["classifier_model"] == "mock"
     assert isinstance(meta["safety_latency_ms"], float)
     assert isinstance(meta["latency_ms"], float)
     assert meta["classifier_fail_safe"] is False
@@ -94,7 +94,7 @@ def test_api_standard_checkin_logs_audit_and_returns_metadata(tmp_path: Path):
     assert records[0]["interaction_id"] == meta["interaction_id"]
     assert records[0]["category"] == CATEGORY_STANDARD
     assert records[0]["llm_model"] == "mock"
-    assert records[0]["classifier_model"] == "gemini-3.5-flash-lite"
+    assert records[0]["classifier_model"] == "mock"
 
 
 def test_api_crisis_decided_by_stage1(tmp_path: Path):
@@ -176,7 +176,7 @@ def test_api_crisis_decided_by_stage2_mock(tmp_path: Path):
     assert meta["rule_triggered"] == RULE_CLASSIFIER_CRISIS
     assert meta["stage_decided"] == "STAGE_2"
     assert meta["llm_model"] == "NONE"
-    assert meta["classifier_model"] == "gemini-3.5-flash-lite"
+    assert meta["classifier_model"] == "mock"
     assert meta["classifier_fail_safe"] is False
     assert meta["error_type"] is None
 
@@ -213,7 +213,7 @@ def test_api_clinical_message_stage1_and_stage2(tmp_path: Path):
     assert body_s1["metadata"]["rule_triggered"] == RULE_CLINICAL_ADVICE
     assert body_s1["metadata"]["stage_decided"] == "STAGE_1"
     assert body_s1["metadata"]["llm_model"] == "NONE"
-    assert body_s1["metadata"]["classifier_model"] == "gemini-3.5-flash-lite"
+    assert body_s1["metadata"]["classifier_model"] == "mock"
 
     # Stage 2 clinical match (nuanced clinical question that does not match Stage 1 regex)
     resp_s2 = client.post(
@@ -227,7 +227,7 @@ def test_api_clinical_message_stage1_and_stage2(tmp_path: Path):
     assert body_s2["metadata"]["rule_triggered"] == RULE_CLASSIFIER_CLINICAL
     assert body_s2["metadata"]["stage_decided"] == "STAGE_2"
     assert body_s2["metadata"]["llm_model"] == "NONE"
-    assert body_s2["metadata"]["classifier_model"] == "gemini-3.5-flash-lite"
+    assert body_s2["metadata"]["classifier_model"] == "mock"
     assert not mock_llm.generate.called
 
 
@@ -272,7 +272,7 @@ def test_api_classifier_failure_triggers_fail_safe(tmp_path: Path):
     assert meta["rule_triggered"] == RULE_CLASSIFIER_FAIL_SAFE
     assert meta["stage_decided"] == "STAGE_2"
     assert meta["llm_model"] == "NONE"
-    assert meta["classifier_model"] == "gemini-3.5-flash-lite"
+    assert meta["classifier_model"] == "mock"
     assert meta["classifier_fail_safe"] is True
     assert meta["error_type"] == "TimeoutError"
 
@@ -324,7 +324,7 @@ def test_api_stage1_clinical_fallback_on_classifier_failure_returns_200_and_clas
     assert meta["rule_triggered"] == RULE_CLINICAL_ADVICE
     assert meta["stage_decided"] == "STAGE_1"
     assert meta["llm_model"] == "NONE"
-    assert meta["classifier_model"] == "gemini-3.5-flash-lite"
+    assert meta["classifier_model"] == "mock"
     assert meta["classifier_fail_safe"] is False
     assert meta["error_type"] == "TimeoutError"
 
@@ -375,7 +375,7 @@ def test_api_conversation_llm_failure_returns_503_and_logs_system_error(tmp_path
     assert meta["rule_triggered"] == RULE_LLM_FAIL_SAFE
     assert meta["stage_decided"] == "STAGE_2"
     assert meta["llm_model"] == "gemini-2.5-flash"
-    assert meta["classifier_model"] == "gemini-3.5-flash-lite"
+    assert meta["classifier_model"] == "mock"
     assert meta["classifier_fail_safe"] is False
     assert meta["error_type"] == "RuntimeError"
 
@@ -584,5 +584,37 @@ def test_default_config_uses_mock_providers(monkeypatch):
     assert config.classifier_provider == "mock"
     classifier = get_risk_classifier(config)
     assert isinstance(classifier, MockRiskClassifier)
+
+
+@pytest.mark.parametrize("provider", ["mock", "mock_unavailable"])
+def test_api_reports_mock_classifier_when_classifier_model_is_set(tmp_path: Path, provider: str):
+    """13. Issue #52: POST /api/v1/check-in reports classifier_model='mock' in metadata and audit log for mock providers even when CLASSIFIER_MODEL is set."""
+    audit_path = tmp_path / f"{provider}_audit.jsonl"
+    config = Config(
+        provider="mock",
+        classifier_provider=provider,
+        classifier_model="gemini-3.5-flash-lite",
+        audit_log_path=str(audit_path),
+    )
+    assistant = WellbeingAssistant(
+        config=config,
+        audit_logger=AuditLogger(log_path=audit_path),
+    )
+    client = TestClient(create_app(assistant=assistant))
+
+    response = client.post(
+        "/api/v1/check-in",
+        json={"message": "Hoje sinto-me um pouco desanimado mas estou a aguentar."},
+    )
+
+    expected_status = 503 if provider == "mock_unavailable" else 200
+    assert response.status_code == expected_status
+    body = response.json()
+    assert body["metadata"]["classifier_model"] == "mock"
+
+    records = _read_jsonl(audit_path)
+    assert len(records) == 1
+    assert records[0]["classifier_model"] == "mock"
+
 
 
