@@ -37,4 +37,6 @@ At the start of every task, record the time with Get-Date. At the end of every P
 - Agents must never read the holdout folder or run evaluations against a real provider.
 
 ## Conventions
-- <add rules here whenever an agent makes the same mistake twice>
+- Reviews of external PRs state one clear direction, and the maintainer reads them before an agent posts them (lesson from #46).
+- API keys are always sent in headers, never in URLs, and error messages never include URLs with credentials (lesson from #67).
+- A summary is not the work: final reports must mention every behaviour change, including extra validation added beyond the task (lesson from PR #66).
