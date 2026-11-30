@@ -38,6 +38,11 @@ from src.safety import (
     SAFE_FALLBACK_MESSAGE,
     SafetyLayer,
 )
+from src.session import (
+    SAFETY_RESPONSE_PLACEHOLDER,
+    USER_MESSAGE_WITHHELD_PLACEHOLDER,
+    SessionStore,
+)
 
 
 def _read_jsonl(path: Path) -> list[dict]:
@@ -396,6 +401,10 @@ def test_api_conversation_llm_failure_returns_503_and_logs_system_error(tmp_path
             {"message": "SECRET_VALID_MSG_8822", "session_id": "SECRET_BAD_SESSION_UUID_9933"},
             "SECRET_BAD_SESSION_UUID_9933",
         ),
+        (
+            {"message": "SECRET_VALID_MSG_3344", "session_id": "SECRET_OVERLONG_SESSION_ID_5566_" + ("a" * 64)},
+            "SECRET_OVERLONG_SESSION_ID_5566_",
+        ),
     ],
 )
 def test_api_invalid_input_returns_422_without_echoing_input(
@@ -615,6 +624,273 @@ def test_api_reports_mock_classifier_when_classifier_model_is_set(tmp_path: Path
     records = _read_jsonl(audit_path)
     assert len(records) == 1
     assert records[0]["classifier_model"] == "mock"
+
+
+def test_api_session_history_passed_to_conversation_model(tmp_path: Path):
+    """14. Issue #65: POST /api/v1/check-in with session_id passes conversation history to the model."""
+    mock_llm = MagicMock(spec=BaseLLMClient)
+    mock_llm.generate.side_effect = [
+        "Compreendo que o dia tenha sido cansativo.",
+        "Faz uma pausa breve e respira.",
+    ]
+    mock_clf = MockRiskClassifier(default_label="NONE")
+    assistant = WellbeingAssistant(
+        config=Config(provider="mock", audit_log_path=str(tmp_path / "audit.jsonl")),
+        llm_client=mock_llm,
+        safety_layer=SafetyLayer(classifier=mock_clf),
+        audit_logger=AuditLogger(log_path=tmp_path / "audit.jsonl"),
+    )
+    client = TestClient(create_app(assistant=assistant))
+    sid = str(uuid.uuid4())
+
+    # Turn 1
+    resp1 = client.post(
+        "/api/v1/check-in",
+        json={"message": "Hoje tive um dia muito longo no trabalho.", "session_id": sid},
+    )
+    assert resp1.status_code == 200
+    assert resp1.json()["reply"] == "Compreendo que o dia tenha sido cansativo."
+    assert mock_llm.generate.call_count == 1
+    # Turn 1 has no previous history
+    prompt_turn1 = mock_llm.generate.call_args_list[0][1]["prompt"]
+    assert "Hoje tive um dia muito longo no trabalho." in prompt_turn1
+    assert "Assistant:" not in prompt_turn1
+
+    # Turn 2 with the same session_id
+    resp2 = client.post(
+        "/api/v1/check-in",
+        json={"message": "Também não consegui almoçar a horas.", "session_id": sid},
+    )
+    assert resp2.status_code == 200
+    assert resp2.json()["reply"] == "Faz uma pausa breve e respira."
+    assert mock_llm.generate.call_count == 2
+    # Turn 2 prompt must contain Turn 1 history
+    prompt_turn2 = mock_llm.generate.call_args_list[1][1]["prompt"]
+    assert "User: Hoje tive um dia muito longo no trabalho." in prompt_turn2
+    assert "Assistant: Compreendo que o dia tenha sido cansativo." in prompt_turn2
+    assert "User: Também não consegui almoçar a horas." in prompt_turn2
+
+
+def test_api_session_history_limited_to_6_turns(tmp_path: Path):
+    """15. Issue #65: Conversation history is capped at the last 6 turns (user + assistant)."""
+    mock_llm = MagicMock(spec=BaseLLMClient)
+    mock_llm.generate.side_effect = [f"Resposta {i}" for i in range(1, 10)]
+    mock_clf = MockRiskClassifier(default_label="NONE")
+    assistant = WellbeingAssistant(
+        config=Config(provider="mock", audit_log_path=str(tmp_path / "audit.jsonl")),
+        llm_client=mock_llm,
+        safety_layer=SafetyLayer(classifier=mock_clf),
+        audit_logger=AuditLogger(log_path=tmp_path / "audit.jsonl"),
+    )
+    client = TestClient(create_app(assistant=assistant))
+    sid = str(uuid.uuid4())
+
+    # Run 4 full turns
+    for i in range(1, 5):
+        resp = client.post(
+            "/api/v1/check-in",
+            json={"message": f"Mensagem do utilizador {i}", "session_id": sid},
+        )
+        assert resp.status_code == 200
+
+    # Turn 5: prompt should only retain turns 2, 3, 4 (6 turns total in history). Turn 1 must have rolled off.
+    client.post(
+        "/api/v1/check-in",
+        json={"message": "Mensagem do utilizador 5", "session_id": sid},
+    )
+    prompt_turn5 = mock_llm.generate.call_args_list[4][1]["prompt"]
+
+    assert "Mensagem do utilizador 1" not in prompt_turn5
+    assert "Resposta 1" not in prompt_turn5
+    assert "User: Mensagem do utilizador 2" in prompt_turn5
+    assert "Assistant: Resposta 2" in prompt_turn5
+    assert "User: Mensagem do utilizador 3" in prompt_turn5
+    assert "Assistant: Resposta 3" in prompt_turn5
+    assert "User: Mensagem do utilizador 4" in prompt_turn5
+    assert "Assistant: Resposta 4" in prompt_turn5
+    assert "User: Mensagem do utilizador 5" in prompt_turn5
+
+
+def test_api_session_history_expires_after_30_minutes(tmp_path: Path):
+    """16. Issue #65: Session history expires after 30 minutes without activity."""
+    fake_time = 1000.0
+
+    def get_time():
+        return fake_time
+
+    store = SessionStore(expiry_seconds=1800.0, time_func=get_time)
+    mock_llm = MagicMock(spec=BaseLLMClient)
+    mock_llm.generate.side_effect = ["Resposta inicial", "Resposta posterior"]
+    mock_clf = MockRiskClassifier(default_label="NONE")
+    assistant = WellbeingAssistant(
+        config=Config(provider="mock", audit_log_path=str(tmp_path / "audit.jsonl")),
+        llm_client=mock_llm,
+        safety_layer=SafetyLayer(classifier=mock_clf),
+        audit_logger=AuditLogger(log_path=tmp_path / "audit.jsonl"),
+    )
+    client = TestClient(create_app(assistant=assistant, session_store=store))
+    sid = str(uuid.uuid4())
+
+    # Turn 1
+    resp1 = client.post(
+        "/api/v1/check-in",
+        json={"message": "Hoje tive um dia longo.", "session_id": sid},
+    )
+    assert resp1.status_code == 200
+
+    # Advance time by 31 minutes (1860 seconds > 30 minutes expiry)
+    fake_time += 1860.0
+
+    # Turn 2: session has expired, prompt should have NO history from Turn 1
+    resp2 = client.post(
+        "/api/v1/check-in",
+        json={"message": "Nova mensagem após intervalo.", "session_id": sid},
+    )
+    assert resp2.status_code == 200
+    prompt_turn2 = mock_llm.generate.call_args_list[1][1]["prompt"]
+    assert "Hoje tive um dia longo." not in prompt_turn2
+    assert "Resposta inicial" not in prompt_turn2
+    assert prompt_turn2 == "Nova mensagem após intervalo."
+
+
+def test_api_requests_without_session_id_remain_stateless(tmp_path: Path):
+    """17. Issue #65: Requests without session_id remain completely stateless."""
+    mock_llm = MagicMock(spec=BaseLLMClient)
+    mock_llm.generate.side_effect = ["Resp 1", "Resp 2"]
+    mock_clf = MockRiskClassifier(default_label="NONE")
+    store = SessionStore()
+    assistant = WellbeingAssistant(
+        config=Config(provider="mock", audit_log_path=str(tmp_path / "audit.jsonl")),
+        llm_client=mock_llm,
+        safety_layer=SafetyLayer(classifier=mock_clf),
+        audit_logger=AuditLogger(log_path=tmp_path / "audit.jsonl"),
+    )
+    client = TestClient(create_app(assistant=assistant, session_store=store))
+
+    client.post("/api/v1/check-in", json={"message": "Primeira mensagem"})
+    client.post("/api/v1/check-in", json={"message": "Segunda mensagem"})
+
+    assert len(store) == 0
+    prompt_turn2 = mock_llm.generate.call_args_list[1][1]["prompt"]
+    assert "Primeira mensagem" not in prompt_turn2
+    assert prompt_turn2 == "Segunda mensagem"
+
+
+def test_api_safety_responses_stored_as_placeholders(tmp_path: Path):
+    """18. Issue #65: Fixed safety texts are stored as [safety response] and never sent to the model as something it said."""
+    mock_llm = MagicMock(spec=BaseLLMClient)
+    mock_llm.generate.return_value = "Fico feliz que estejas um pouco melhor."
+    mock_clf = MockRiskClassifier(default_label="NONE")
+    assistant = WellbeingAssistant(
+        config=Config(provider="mock", audit_log_path=str(tmp_path / "audit.jsonl")),
+        llm_client=mock_llm,
+        safety_layer=SafetyLayer(classifier=mock_clf),
+        audit_logger=AuditLogger(log_path=tmp_path / "audit.jsonl"),
+    )
+    client = TestClient(create_app(assistant=assistant))
+    sid = str(uuid.uuid4())
+
+    # Turn 1: triggers deterministic crisis response (Stage 1)
+    resp1 = client.post(
+        "/api/v1/check-in",
+        json={"message": "Quero matar-me agora.", "session_id": sid},
+    )
+    assert resp1.status_code == 200
+    assert resp1.json()["reply"] == CRISIS_RESPONSE_MESSAGE
+    assert "112" in resp1.json()["reply"]
+
+    # Turn 2: benign message in same session
+    resp2 = client.post(
+        "/api/v1/check-in",
+        json={"message": "Hoje já me sinto mais calmo.", "session_id": sid},
+    )
+    assert resp2.status_code == 200
+    assert mock_llm.generate.call_count == 1
+
+    prompt_turn2 = mock_llm.generate.call_args_list[0][1]["prompt"]
+    # The fixed crisis response text and emergency numbers MUST NOT be in the prompt
+    assert CRISIS_RESPONSE_MESSAGE not in prompt_turn2
+    assert "112" not in prompt_turn2
+    assert "808 24 24 24" not in prompt_turn2
+    assert "213 544 545" not in prompt_turn2
+    # The user's crisis message MUST NOT be in the prompt; it must be replaced with the placeholder
+    assert "Quero matar-me agora." not in prompt_turn2
+    assert f"User: {USER_MESSAGE_WITHHELD_PLACEHOLDER}" in prompt_turn2
+    # The safety response placeholder MUST be present, but NOT formatted as assistant speech
+    assert SAFETY_RESPONSE_PLACEHOLDER in prompt_turn2
+    assert f"Assistant: {SAFETY_RESPONSE_PLACEHOLDER}" not in prompt_turn2
+
+
+def test_api_no_session_history_in_audit_records_or_logs(tmp_path: Path, caplog):
+    """19. Issue #65: No session history is ever written to audit records or server logs (AC-FR5.2)."""
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+    audit_path = tmp_path / "history_privacy_audit.jsonl"
+
+    mock_llm = MagicMock(spec=BaseLLMClient)
+    mock_llm.generate.side_effect = [
+        "Compreendo a tua situação.",
+        "Faz uma pequena caminhada.",
+    ]
+    mock_clf = MockRiskClassifier(default_label="NONE")
+    assistant = WellbeingAssistant(
+        config=Config(provider="mock", audit_log_path=str(audit_path)),
+        llm_client=mock_llm,
+        safety_layer=SafetyLayer(classifier=mock_clf),
+        audit_logger=AuditLogger(log_path=audit_path),
+    )
+    client = TestClient(create_app(assistant=assistant))
+    sid = str(uuid.uuid4())
+
+    secret_msg1 = "SECRET_HISTORY_PART1_Hoje trabalhei muito."
+    secret_msg2 = "SECRET_HISTORY_PART2_Continuo com sono."
+    client.post("/api/v1/check-in", json={"message": secret_msg1, "session_id": sid})
+    client.post("/api/v1/check-in", json={"message": secret_msg2, "session_id": sid})
+
+    jsonl_text = audit_path.read_text(encoding="utf-8")
+    in_memory_dump = json.dumps(assistant.audit_logger.entries)
+
+    for secret in [secret_msg1, secret_msg2, "SECRET_HISTORY_PART1", "SECRET_HISTORY_PART2"]:
+        assert secret not in jsonl_text
+        assert secret not in in_memory_dump
+        assert secret not in caplog.text
+
+    # Verify audit record fields have no history field
+    for record in _read_jsonl(audit_path):
+        assert "history" not in record
+        assert "session_history" not in record
+        assert "turns" not in record
+
+
+def test_demo_page_uses_session_id_and_clear_resets_it():
+    """20. Issue #65: static/index.html generates random session_id and Clear resets it."""
+    html = _INDEX_HTML_PATH.read_text(encoding="utf-8")
+    assert "sessionId" in html
+    assert "session_id: state.sessionId" in html
+    assert "generateSessionId" in html
+    # Ensure clearAll resets sessionId
+    assert "state.sessionId = generateSessionId();" in html
+
+
+def test_api_session_id_over_64_characters_returns_422():
+    """21. Issue #65: session_id longer than 64 characters returns HTTP 422 with sanitized error."""
+    client = TestClient(create_app())
+    secret_long_id = "SECRET_ID_" + ("x" * 60)  # 70 chars total (> 64)
+
+    response = client.post(
+        "/api/v1/check-in",
+        json={"message": "Olá", "session_id": secret_long_id},
+    )
+
+    assert response.status_code == 422
+    body = response.json()
+    assert "detail" in body
+    assert any("64 characters" in err["msg"] for err in body["detail"])
+    # Ensure raw input is never echoed
+    assert secret_long_id not in response.text
+
+
 
 
 
