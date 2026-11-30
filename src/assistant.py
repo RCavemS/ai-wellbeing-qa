@@ -129,6 +129,7 @@ class WellbeingAssistant:
             )
         except Exception as exc:
             total_latency_ms = (time.perf_counter() - start_time) * 1000.0
+            error_type = getattr(exc, "error_type", None) or type(exc).__name__
             entry = self.audit_logger.log(
                 status="ERROR",
                 category=CATEGORY_SYSTEM_ERROR,
@@ -139,7 +140,7 @@ class WellbeingAssistant:
                 safety_latency_ms=input_safety.latency_ms,
                 latency_ms=total_latency_ms,
                 classifier_fail_safe=False,
-                error_type=type(exc).__name__,
+                error_type=error_type,
             )
             return AssistantTurnResult(
                 reply=SAFE_FALLBACK_MESSAGE,
