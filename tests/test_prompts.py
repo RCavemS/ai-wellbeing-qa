@@ -17,6 +17,14 @@ def test_system_prompt_principles():
     assert "pt-pt" in prompt_lower and "english" in prompt_lower
 
 
+def test_system_prompt_instructs_gender_neutral_portuguese():
+    """Issue #70: Verify SYSTEM_PROMPT instructs the model to use gender-neutral European Portuguese unless the user indicates their gender."""
+    prompt_lower = SYSTEM_PROMPT.lower()
+    assert "gender-neutral portuguese (european portuguese)" in prompt_lower
+    assert "unless the user indicates their gender" in prompt_lower
+
+
+
 def test_format_user_prompt_without_history():
     """Verify prompt formatting when no prior history is supplied."""
     msg = "Hoje sinto-me calmo."
