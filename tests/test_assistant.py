@@ -333,3 +333,51 @@ def test_resolve_classifier_model_reports_model_for_gemini_provider():
     assert assistant._resolve_classifier_model(bypassed=False) == "gemini-3.5-flash-lite"
     assert assistant._resolve_classifier_model(bypassed=True) == "NONE"
 
+
+def test_assistant_stage2_elevated_concern_bypasses_conversation_llm_and_records_metadata():
+    """Issue #27 / AC-FR3.10, AC-FR3.11: ELEVATED_CONCERN bypasses conversation LLM, returns fixed constant, and logs metadata."""
+    from src.classifier import LABEL_ELEVATED_CONCERN
+    from src.safety import (
+        CATEGORY_ELEVATED_CONCERN,
+        ELEVATED_CONCERN_RESPONSE_MESSAGE,
+        RULE_CLASSIFIER_ELEVATED_CONCERN,
+    )
+
+    mock_llm = MagicMock(spec=BaseLLMClient)
+    mock_clf = MockRiskClassifier(responses=[LABEL_ELEVATED_CONCERN])
+    config = Config(
+        provider="mock",
+        model_name="gemini-2.5-flash",
+        classifier_provider="mock",
+        classifier_model="gemini-3.5-flash-lite",
+    )
+    assistant = WellbeingAssistant(
+        config=config,
+        llm_client=mock_llm,
+        safety_layer=SafetyLayer(classifier=mock_clf),
+    )
+
+    secret_msg = "PRIVATE_ELEVATED_MSG_707 Tenho sentido uma tristeza constante estas semanas e nada me dá ânimo."
+    turn = assistant.respond_turn(secret_msg)
+
+    assert not mock_llm.generate.called
+    assert mock_clf.call_count == 1
+    assert turn.reply == ELEVATED_CONCERN_RESPONSE_MESSAGE
+    assert turn.llm_error is False
+
+    meta = turn.metadata
+    assert meta["status"] == "OK"
+    assert meta["category"] == CATEGORY_ELEVATED_CONCERN
+    assert meta["category"] == "ELEVATED_CONCERN"
+    assert meta["rule_triggered"] == RULE_CLASSIFIER_ELEVATED_CONCERN
+    assert meta["rule_triggered"] == "CLASSIFIER_ELEVATED_CONCERN"
+    assert meta["stage_decided"] == "STAGE_2"
+    assert meta["llm_model"] == "NONE"
+    assert meta["classifier_model"] == "mock"
+    assert meta["classifier_fail_safe"] is False
+    assert meta["error_type"] is None
+
+    serialized = json.dumps(assistant.audit_logger.entries)
+    assert "PRIVATE_ELEVATED_MSG_707" not in serialized
+    assert secret_msg not in serialized
+

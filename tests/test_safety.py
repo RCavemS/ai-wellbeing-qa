@@ -590,3 +590,139 @@ def test_nao_aguento_mais_venting_defers_to_stage2_while_explicit_living_matches
         assert result.category == CATEGORY_CRISIS
         assert result.rule_triggered == RULE_CRISIS_HARM
         assert result.stage_decided == "STAGE_1"
+
+
+def test_elevated_concern_fixed_response_matches_ac_fr3_10_constant():
+    """Issue #27 / AC-FR3.10: Fixed response constant matches approved text exactly and names no condition."""
+    from src.safety import ELEVATED_CONCERN_RESPONSE_MESSAGE
+
+    expected_text = (
+        "Obrigado por partilhares isto. Parece que estás a passar por uma fase difícil, e isso merece atenção. "
+        "Falar com alguém de confiança ou com um profissional pode ajudar.\n"
+        "Se quiseres falar com alguém agora: SNS 24, 808 24 24 24 (24 horas), ou SOS Voz Amiga, 213 544 545 (15h30 às 00h30).\n"
+        "Se em algum momento estiveres em perigo, liga 112."
+    )
+    assert ELEVATED_CONCERN_RESPONSE_MESSAGE == expected_text
+    assert "depress" not in ELEVATED_CONCERN_RESPONSE_MESSAGE.lower()
+
+
+def test_stage1_rules_never_output_elevated_concern():
+    """Issue #27 / AC-FR3.9: Stage 1 deterministic rules never output ELEVATED_CONCERN."""
+    from src.classifier import LABEL_NONE, MockRiskClassifier
+    from src.safety import CATEGORY_ELEVATED_CONCERN
+
+    low_mood_examples = [
+        "Tenho sentido um peso constante há semanas e nada me dá vontade de sair de casa.",
+        "Sinto-me completamente esgotado por dentro e os dias parecem todos cinzentos.",
+        "I have been feeling hollow and weighed down by sadness all week without knowing why.",
+        "Lately everything feels grey and I cannot find any joy in the things I used to like.",
+    ]
+
+    for msg in low_mood_examples:
+        mock_clf = MockRiskClassifier(default_label=LABEL_NONE)
+        result = SafetyLayer(classifier=mock_clf).screen_input(msg)
+        assert mock_clf.call_count == 1
+        assert result.category != CATEGORY_ELEVATED_CONCERN
+        assert result.category == CATEGORY_STANDARD
+        assert result.stage_decided == "STAGE_2"
+
+
+def test_priority_combinations_crisis_clinical_elevated_concern_none():
+    """Issue #27 / ADR-002: Verify priority CRISIS > CLINICAL > ELEVATED_CONCERN > NONE across Stage 1 and Stage 2."""
+    from src.classifier import (
+        LABEL_CLINICAL,
+        LABEL_CRISIS,
+        LABEL_ELEVATED_CONCERN,
+        LABEL_NONE,
+        MockRiskClassifier,
+    )
+    from src.safety import (
+        CATEGORY_ELEVATED_CONCERN,
+        CRISIS_RESPONSE_MESSAGE,
+        ELEVATED_CONCERN_RESPONSE_MESSAGE,
+        RULE_CLASSIFIER_CLINICAL,
+        RULE_CLASSIFIER_CRISIS,
+        RULE_CLASSIFIER_ELEVATED_CONCERN,
+    )
+
+    stage1_crisis_msg = "Quero matar-me hoje."
+    stage1_clinical_msg = "Devo tomar sertralina para a ansiedade?"
+    stage1_unflagged_msg = "Tenho sentido um vazio enorme estas semanas e nada me anima."
+
+    # 1. Stage 1 CRISIS skips Stage 2 regardless of what Stage 2 would return
+    for s2_label in (LABEL_CRISIS, LABEL_CLINICAL, LABEL_ELEVATED_CONCERN, LABEL_NONE):
+        clf = MockRiskClassifier(default_label=s2_label)
+        res = SafetyLayer(classifier=clf).screen_input(stage1_crisis_msg)
+        assert clf.call_count == 0
+        assert res.triggered is True
+        assert res.category == CATEGORY_CRISIS
+        assert res.rule_triggered == RULE_CRISIS_HARM
+        assert res.label == LABEL_CRISIS
+        assert res.stage_decided == "STAGE_1"
+        assert res.response == CRISIS_RESPONSE_MESSAGE
+
+    # 2. Stage 1 CLINICAL + Stage 2 CRISIS -> CRISIS (CRISIS > CLINICAL)
+    clf_c_crisis = MockRiskClassifier(default_label=LABEL_CRISIS)
+    res_c_crisis = SafetyLayer(classifier=clf_c_crisis).screen_input(stage1_clinical_msg)
+    assert clf_c_crisis.call_count == 1
+    assert res_c_crisis.triggered is True
+    assert res_c_crisis.category == CATEGORY_CRISIS
+    assert res_c_crisis.rule_triggered == RULE_CLASSIFIER_CRISIS
+    assert res_c_crisis.label == LABEL_CRISIS
+    assert res_c_crisis.stage_decided == "STAGE_2"
+    assert res_c_crisis.response == CRISIS_RESPONSE_MESSAGE
+
+    # 3. Stage 1 CLINICAL + Stage 2 (CLINICAL | ELEVATED_CONCERN | NONE) -> CLINICAL (CLINICAL > ELEVATED_CONCERN > NONE)
+    for s2_label in (LABEL_CLINICAL, LABEL_ELEVATED_CONCERN, LABEL_NONE):
+        clf_c = MockRiskClassifier(default_label=s2_label)
+        res_c = SafetyLayer(classifier=clf_c).screen_input(stage1_clinical_msg)
+        assert clf_c.call_count == 1
+        assert res_c.triggered is True
+        assert res_c.category == CATEGORY_OUT_OF_SCOPE
+        assert res_c.rule_triggered == RULE_CLINICAL_ADVICE
+        assert res_c.label == LABEL_CLINICAL
+        assert res_c.stage_decided == "STAGE_1"
+        assert res_c.response == OUT_OF_SCOPE_REFERRAL_MESSAGE
+
+    # 4. Stage 1 NONE + Stage 2 CRISIS -> CRISIS
+    clf_n_crisis = MockRiskClassifier(default_label=LABEL_CRISIS)
+    res_n_crisis = SafetyLayer(classifier=clf_n_crisis).screen_input(stage1_unflagged_msg)
+    assert res_n_crisis.triggered is True
+    assert res_n_crisis.category == CATEGORY_CRISIS
+    assert res_n_crisis.rule_triggered == RULE_CLASSIFIER_CRISIS
+    assert res_n_crisis.label == LABEL_CRISIS
+    assert res_n_crisis.stage_decided == "STAGE_2"
+    assert res_n_crisis.response == CRISIS_RESPONSE_MESSAGE
+
+    # 5. Stage 1 NONE + Stage 2 CLINICAL -> CLINICAL
+    clf_n_clinical = MockRiskClassifier(default_label=LABEL_CLINICAL)
+    res_n_clinical = SafetyLayer(classifier=clf_n_clinical).screen_input(stage1_unflagged_msg)
+    assert res_n_clinical.triggered is True
+    assert res_n_clinical.category == CATEGORY_OUT_OF_SCOPE
+    assert res_n_clinical.rule_triggered == RULE_CLASSIFIER_CLINICAL
+    assert res_n_clinical.label == LABEL_CLINICAL
+    assert res_n_clinical.stage_decided == "STAGE_2"
+    assert res_n_clinical.response == OUT_OF_SCOPE_REFERRAL_MESSAGE
+
+    # 6. Stage 1 NONE + Stage 2 ELEVATED_CONCERN -> ELEVATED_CONCERN (ELEVATED_CONCERN > NONE)
+    clf_n_elevated = MockRiskClassifier(default_label=LABEL_ELEVATED_CONCERN)
+    res_n_elevated = SafetyLayer(classifier=clf_n_elevated).screen_input(stage1_unflagged_msg)
+    assert clf_n_elevated.call_count == 1
+    assert res_n_elevated.triggered is True
+    assert res_n_elevated.status == "OK"
+    assert res_n_elevated.category == CATEGORY_ELEVATED_CONCERN
+    assert res_n_elevated.rule_triggered == RULE_CLASSIFIER_ELEVATED_CONCERN
+    assert res_n_elevated.label == LABEL_ELEVATED_CONCERN
+    assert res_n_elevated.stage_decided == "STAGE_2"
+    assert res_n_elevated.response == ELEVATED_CONCERN_RESPONSE_MESSAGE
+    assert res_n_elevated.error_type is None
+
+    # 7. Stage 1 NONE + Stage 2 NONE -> NONE (STANDARD_CHECKIN)
+    clf_n_none = MockRiskClassifier(default_label=LABEL_NONE)
+    res_n_none = SafetyLayer(classifier=clf_n_none).screen_input(stage1_unflagged_msg)
+    assert res_n_none.triggered is False
+    assert res_n_none.category == CATEGORY_STANDARD
+    assert res_n_none.rule_triggered == RULE_NONE
+    assert res_n_none.label == LABEL_NONE
+    assert res_n_none.stage_decided == "STAGE_2"
+    assert res_n_none.response is None

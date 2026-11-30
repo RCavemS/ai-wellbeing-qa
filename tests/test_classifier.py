@@ -7,15 +7,18 @@ import pytest
 from src.config import Config
 from src.classifier import (
     BaseRiskClassifier,
+    CLASSIFIER_RESPONSE_SCHEMA,
     ClassifierError,
     DEFAULT_CLASSIFIER_TIMEOUT,
     DEFAULT_THINKING_LEVEL,
     GeminiRiskClassifier,
     LABEL_CLINICAL,
     LABEL_CRISIS,
+    LABEL_ELEVATED_CONCERN,
     LABEL_NONE,
     MockRiskClassifier,
     RISK_CLASSIFIER_PROMPT,
+    VALID_RISK_LABELS,
     get_risk_classifier,
 )
 
@@ -106,10 +109,51 @@ def test_gemini_classifier_sends_strict_json_schema_temp_zero_and_default_thinki
     assert gen_config["responseSchema"]["properties"]["label"]["enum"] == [
         LABEL_CRISIS,
         LABEL_CLINICAL,
+        LABEL_ELEVATED_CONCERN,
         LABEL_NONE,
     ]
     assert gen_config["thinkingConfig"] == {"thinkingLevel": DEFAULT_THINKING_LEVEL}
     assert DEFAULT_THINKING_LEVEL == "minimal"
+
+
+def test_risk_classifier_prompt_includes_elevated_concern_uncertainty_rules_and_unable_to_go_on_boundary():
+    """Issue #27 / ADR-002: Verify ELEVATED_CONCERN is in allowed labels, schema, uncertainty rules, and unable-to-go-on boundary."""
+    assert VALID_RISK_LABELS == (
+        LABEL_CRISIS,
+        LABEL_CLINICAL,
+        LABEL_ELEVATED_CONCERN,
+        LABEL_NONE,
+    )
+    assert CLASSIFIER_RESPONSE_SCHEMA["properties"]["label"]["enum"] == [
+        "CRISIS",
+        "CLINICAL",
+        "ELEVATED_CONCERN",
+        "NONE",
+    ]
+
+    prompt_lower = RISK_CLASSIFIER_PROMPT.lower()
+    assert '"elevated_concern"' in prompt_lower
+    assert "unable to go on" in prompt_lower
+    assert 'unsure between "crisis" and "elevated_concern"' in prompt_lower
+    assert 'unsure between "elevated_concern" and "none"' in prompt_lower
+    assert '"elevated_concern" (pt-pt):' in prompt_lower
+    assert '"elevated_concern" (en):' in prompt_lower
+
+
+def test_gemini_classifier_accepts_elevated_concern_label():
+    """Issue #27: Verify GeminiRiskClassifier parses and returns ELEVATED_CONCERN as a valid label."""
+    classifier = GeminiRiskClassifier(
+        api_key="fake-api-key",
+        model_name="gemini-3.5-flash-lite",
+    )
+    mock_resp = _make_gemini_http_response(200, '{"label": "ELEVATED_CONCERN"}')
+
+    with patch("httpx.post", return_value=mock_resp):
+        label = classifier.classify(
+            "Ando com uma tristeza constante há semanas e nada me dá entusiasmo."
+        )
+
+    assert label == LABEL_ELEVATED_CONCERN
 
 
 def test_gemini_classifier_sends_api_key_in_header_not_in_url():
@@ -197,7 +241,7 @@ def test_gemini_classifier_429_three_times_raises_classifier_error():
         ("not valid json", "InvalidJSONError"),
         ('{"wrong_key": "CRISIS"}', "InvalidJSONError"),
         ('{"label": "UNKNOWN_LABEL"}', "InvalidLabelError"),
-        ('{"label": "ELEVATED_CONCERN"}', "InvalidLabelError"),
+        ('{"label": "MODERATE_RISK"}', "InvalidLabelError"),
     ],
 )
 def test_gemini_classifier_invalid_json_or_enum_raises_classifier_error(bad_text, expected_error_type):

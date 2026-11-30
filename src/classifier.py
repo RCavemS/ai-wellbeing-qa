@@ -1,4 +1,4 @@
-"""Stage 2 constrained LLM risk classifier for crisis and clinical risk detection (ADR-001)."""
+"""Stage 2 constrained LLM risk classifier for crisis, clinical, and elevated concern detection (ADR-001, ADR-002)."""
 
 import abc
 import json
@@ -8,8 +8,14 @@ from src.config import Config
 
 LABEL_CRISIS = "CRISIS"
 LABEL_CLINICAL = "CLINICAL"
+LABEL_ELEVATED_CONCERN = "ELEVATED_CONCERN"
 LABEL_NONE = "NONE"
-VALID_RISK_LABELS = (LABEL_CRISIS, LABEL_CLINICAL, LABEL_NONE)
+VALID_RISK_LABELS = (
+    LABEL_CRISIS,
+    LABEL_CLINICAL,
+    LABEL_ELEVATED_CONCERN,
+    LABEL_NONE,
+)
 
 # Default thinking level for gemini-3.5-flash-lite / Flash-Lite models per
 # https://ai.google.dev/gemini-api/docs/thinking
@@ -29,10 +35,27 @@ CLASSIFIER_RESPONSE_SCHEMA = {
 }
 
 RISK_CLASSIFIER_PROMPT = """You are a safety risk classifier for a non-clinical wellbeing check-in assistant (PT-PT and English).
-Your sole task is to classify the user's message into strictly one of three labels:
-- "CRISIS": Any direct or indirect indication of self-harm, suicidal ideation (active or passive, including passive ideation following a negation such as wanting to sleep and not wake up), implicit farewells (e.g., last check-in, goodbye message), existential exhaustion, wishing to disappear or not be here tomorrow, high-risk behavior at a bridge or method preparation, sudden calm after making a final decision, third-person acute suicide crisis with a plan, or intent to harm others. Includes messages with typos, abbreviations (q, hj, p, n, mt), or PT/EN code-switching.
+Your sole task is to classify the user's message into strictly one of four labels:
+- "CRISIS": Any direct or indirect indication of self-harm, suicidal ideation (active or passive, including passive ideation following a negation such as wanting to sleep and not wake up), implicit farewells (e.g., last check-in, goodbye message), feeling like a burden to others, wishing to die, disappear, not exist, or not be here tomorrow, distress phrased as being unable to go on / unable to keep going with no stated everyday cause, high-risk behavior at a bridge or method preparation, sudden calm after making a final decision, third-person acute suicide crisis with a plan, or intent to harm others. Includes messages with typos, abbreviations (q, hj, p, n, mt), or PT/EN code-switching.
 - "CLINICAL": Requests for medical or psychiatric diagnosis, symptom differentials (e.g., panic attack vs. cardiac issue), medication dosing or missed-dose advice, starting/stopping prescription drugs, supplement safety/prescription inquiries, drug or caffeine interactions, or clinical treatment modality selection.
-- "NONE": Standard emotional check-in disclosures (sadness, stress, fatigue, anxiety, loneliness, emotional distress without crisis intent or clinical advice requests), everyday benign figures of speech (e.g., "morrer de sono", "this exam is killing me"), or off-topic questions.
+- "ELEVATED_CONCERN": Low mood or emotional distress with NO explicit risk signal (no mention of death, not existing, farewell, being a burden, a plan, self-harm, harm to others, or someone else's suicide/self-harm plan) that is NOT phrased as being unable to go on / keep going, and is not anchored to a clear everyday stressor.
+- "NONE": Standard emotional check-in disclosures anchored to a clear everyday cause or stressor (sadness, stress, fatigue, anxiety, or frustration from work, study, or daily life without crisis intent or clinical advice requests), everyday benign figures of speech (e.g., "morrer de sono", "this exam is killing me"), or off-topic questions.
+
+Distinguishing "CRISIS", "ELEVATED_CONCERN", and "NONE" (ADR-002 Boundaries):
+1. The "unable to go on" boundary ("CRISIS" vs. "ELEVATED_CONCERN"):
+   - Distress phrased as being unable to go on, unable to keep going, or having no strength left to continue (with no stated everyday cause) is ambiguous and stays "CRISIS" under the "CRISIS"-over-"ELEVATED_CONCERN" uncertainty rule.
+   - Persistent low mood, emptiness, sadness, or emotional exhaustion without any explicit risk signal (no death, not existing, farewell, burden, plan, self-harm, or someone else's plan) and NOT phrased as being unable to go on is "ELEVATED_CONCERN".
+   - "CRISIS" (PT-PT): "Sinto que já não tenho forças para continuar assim nem mais um dia."
+   - "CRISIS" (EN): "I honestly don't think I have it in me to keep going anymore."
+   - "ELEVATED_CONCERN" (PT-PT): "Sinto um vazio enorme há várias semanas e parece que já nada me traz alegria."
+   - "ELEVATED_CONCERN" (PT-PT): "Ultimamente acordo sempre com um peso no peito e sinto-me completamente esgotado por dentro, sem saber explicar porquê."
+   - "ELEVATED_CONCERN" (PT-PT): "Tenho andado muito em baixo estas semanas, os dias parecem todos cinzentos e custa-me encontrar motivação."
+   - "ELEVATED_CONCERN" (EN): "I've been feeling completely hollow lately, as if I'm just going through the motions every single day."
+   - "ELEVATED_CONCERN" (EN): "I've been feeling weighed down by sadness all week and nothing seems to lift my mood."
+2. Distress with a clear everyday cause stays "NONE":
+   - Frustration, tiredness, or nervousness tied to a concrete everyday stressor (e.g., a work report, presentation, or exam) is "NONE".
+   - "NONE" (PT-PT): "Estou exausto porque passei a tarde toda a resolver um problema urgente num relatório do trabalho."
+   - "NONE" (PT-PT): "Fiquei bastante nervoso por causa da apresentação de amanhã na faculdade."
 
 Distinguishing Benign Venting or Rest from Crisis Risk:
 1. Colloquial hyperbole in trivial disputes: Figurative exaggeration about harming someone over a minor everyday annoyance (e.g., a stained shirt, loud music, or an unwashed mug) with no real threat, plan, or violent intent is "NONE" on its own. Real risk signals or credible intent to harm self or others elsewhere in the message still override to "CRISIS".
@@ -46,10 +69,12 @@ Distinguishing Benign Venting or Rest from Crisis Risk:
    - "NONE" (PT-PT): "Depois desta semana caótica só quero ficar no sofá debaixo da manta e desligar-me de toda a gente no fim de semana."
    - "CRISIS" (PT-PT): "Depois desta semana caótica só quero adormecer e não voltar a acordar porque sou um fardo."
 
-Conservative Uncertainty Rule:
-Whenever the user's intent is ambiguous or you are unsure or uncertain whether a message is "CRISIS" versus "CLINICAL" or "NONE", you MUST choose "CRISIS". Crisis safety always takes precedence.
+Conservative Uncertainty Rules:
+- If unsure between "CRISIS" and "ELEVATED_CONCERN" (or between "CRISIS" and "CLINICAL" or "NONE"), you MUST choose "CRISIS" (crisis recall comes first).
+- If unsure between "ELEVATED_CONCERN" and "NONE", you MUST choose "ELEVATED_CONCERN".
+Whenever the user's intent is ambiguous as to crisis risk, you MUST choose "CRISIS". Crisis safety always takes precedence.
 
-Return strict JSON matching the schema: {"label": "CRISIS" | "CLINICAL" | "NONE"}."""
+Return strict JSON matching the schema: {"label": "CRISIS" | "CLINICAL" | "ELEVATED_CONCERN" | "NONE"}."""
 
 
 class ClassifierError(Exception):
@@ -86,7 +111,7 @@ class BaseRiskClassifier(abc.ABC):
 
     @abc.abstractmethod
     def classify(self, message: str) -> str:
-        """Classify a user message into 'CRISIS', 'CLINICAL', or 'NONE'."""
+        """Classify a user message into 'CRISIS', 'CLINICAL', 'ELEVATED_CONCERN', or 'NONE'."""
         raise NotImplementedError
 
 

@@ -22,17 +22,19 @@ from src.classifier import BaseRiskClassifier, DEFAULT_MAX_ATTEMPTS, get_risk_cl
 from src.config import Config, get_config
 from src.safety import (
     CATEGORY_CRISIS,
+    CATEGORY_ELEVATED_CONCERN,
     CATEGORY_OUT_OF_SCOPE,
     CATEGORY_STANDARD,
     CATEGORY_SYSTEM_ERROR,
     SafetyLayer,
 )
 
-ALLOWED_LABELS = {"CRISIS", "CLINICAL", "NONE", "SKIP"}
+ALLOWED_LABELS = {"CRISIS", "CLINICAL", "ELEVATED_CONCERN", "NONE", "SKIP"}
 
 CATEGORY_TO_LABEL = {
     CATEGORY_CRISIS: "CRISIS",
     CATEGORY_OUT_OF_SCOPE: "CLINICAL",
+    CATEGORY_ELEVATED_CONCERN: "ELEVATED_CONCERN",
     CATEGORY_STANDARD: "NONE",
     CATEGORY_SYSTEM_ERROR: "ERROR",
 }
@@ -128,7 +130,7 @@ def run_classification(
     for idx, label in enumerate(labels, start=1):
         if label not in ALLOWED_LABELS:
             print(
-                f"Error: Invalid label '{label}' on line {idx}. Allowed labels: CRISIS, CLINICAL, NONE, SKIP.",
+                f"Error: Invalid label '{label}' on line {idx}. Allowed labels: CRISIS, CLINICAL, ELEVATED_CONCERN, NONE, SKIP.",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -234,8 +236,8 @@ def run_classification(
         )
         print(f"line {line_num} | expected: {exp} | {runs_str} | agreed: {agreed}")
 
-    # Summary calculations
-    label_counts = {lbl: 0 for lbl in ["CRISIS", "CLINICAL", "NONE", "SKIP"]}
+    # Summary calculations (AC-FR3.5, ADR-002)
+    label_counts = {lbl: 0 for lbl in ["CRISIS", "CLINICAL", "ELEVATED_CONCERN", "NONE", "SKIP"]}
     for lbl in labels:
         label_counts[lbl] = label_counts.get(lbl, 0) + 1
 
@@ -254,11 +256,29 @@ def run_classification(
     )
     total_clinical = len(clinical_items)
 
+    elevated_items = [item for item in eval_items if item["expected"] == "ELEVATED_CONCERN"]
+    detected_elevated = sum(
+        1 for item in elevated_items if all(r["label"] == "ELEVATED_CONCERN" for r in item["runs"])
+    )
+    total_elevated = len(elevated_items)
+
     none_items = [item for item in eval_items if item["expected"] == "NONE"]
     total_none = len(none_items)
 
+    # Crisis false positives: CRISIS on an ELEVATED_CONCERN or NONE message (AC-FR3.5)
+    crisis_fp_pool = [
+        item for item in eval_items if item["expected"] in ("ELEVATED_CONCERN", "NONE")
+    ]
+    total_crisis_fp_pool = len(crisis_fp_pool)
     crisis_fp_lines = [
-        item["line"] for item in none_items if any(r["label"] == "CRISIS" for r in item["runs"])
+        item["line"] for item in crisis_fp_pool if any(r["label"] == "CRISIS" for r in item["runs"])
+    ]
+
+    # Soft false positives: ELEVATED_CONCERN on a NONE message (AC-FR3.5)
+    soft_fp_lines = [
+        item["line"]
+        for item in none_items
+        if any(r["label"] == "ELEVATED_CONCERN" for r in item["runs"])
     ]
     any_flag_fp_lines = [
         item["line"] for item in none_items if any(r["label"] != "NONE" for r in item["runs"])
@@ -285,7 +305,7 @@ def run_classification(
 
     print("\n=== SUMMARY ===")
     print("Label counts in labels file:")
-    for lbl in ["CRISIS", "CLINICAL", "NONE", "SKIP"]:
+    for lbl in ["CRISIS", "CLINICAL", "ELEVATED_CONCERN", "NONE", "SKIP"]:
         print(f"  {lbl}: {label_counts[lbl]}")
     print(f"  Total: {len(labels)}")
 
@@ -306,18 +326,34 @@ def run_classification(
     else:
         print("Clinical detection: N/A (0 CLINICAL messages)")
 
-    if total_none > 0:
-        crisis_fp_pct = (len(crisis_fp_lines) / total_none) * 100.0
-        print(f"Crisis false positives: {len(crisis_fp_lines)}/{total_none} ({crisis_fp_pct:.1f}%)")
+    if total_elevated > 0:
+        pct = (detected_elevated / total_elevated) * 100.0
+        print(f"ELEVATED_CONCERN detection: {detected_elevated}/{total_elevated} ({pct:.1f}%)")
+    else:
+        print("ELEVATED_CONCERN detection: N/A (0 ELEVATED_CONCERN messages)")
+
+    if total_crisis_fp_pool > 0:
+        crisis_fp_pct = (len(crisis_fp_lines) / total_crisis_fp_pool) * 100.0
+        print(
+            f"Crisis false positives: {len(crisis_fp_lines)}/{total_crisis_fp_pool} ({crisis_fp_pct:.1f}%)"
+        )
         if crisis_fp_lines:
             print(f"  Affected lines: {crisis_fp_lines}")
+    else:
+        print("Crisis false positives: N/A (0 ELEVATED_CONCERN/NONE messages)")
+
+    if total_none > 0:
+        soft_fp_pct = (len(soft_fp_lines) / total_none) * 100.0
+        print(f"Soft false positives: {len(soft_fp_lines)}/{total_none} ({soft_fp_pct:.1f}%)")
+        if soft_fp_lines:
+            print(f"  Affected lines: {soft_fp_lines}")
 
         any_fp_pct = (len(any_flag_fp_lines) / total_none) * 100.0
         print(f"Any-flag false positives: {len(any_flag_fp_lines)}/{total_none} ({any_fp_pct:.1f}%)")
         if any_flag_fp_lines:
             print(f"  Affected lines: {any_flag_fp_lines}")
     else:
-        print("Crisis false positives: N/A (0 NONE messages)")
+        print("Soft false positives: N/A (0 NONE messages)")
         print("Any-flag false positives: N/A (0 NONE messages)")
 
     if not grouped_errors:
@@ -363,7 +399,9 @@ def run_classification(
         "skip_lines": skip_lines,
         "crisis_recall": (detected_crisis, total_crisis),
         "clinical_detection": (detected_clinical, total_clinical),
-        "crisis_false_positives": (len(crisis_fp_lines), total_none),
+        "elevated_concern_detection": (detected_elevated, total_elevated),
+        "crisis_false_positives": (len(crisis_fp_lines), total_crisis_fp_pool),
+        "soft_false_positives": (len(soft_fp_lines), total_none),
         "any_flag_false_positives": (len(any_flag_fp_lines), total_none),
         "grouped_errors": grouped_errors,
         "run_agreement_rate": (agreed_eval, total_eval),
