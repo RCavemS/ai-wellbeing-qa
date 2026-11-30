@@ -180,9 +180,14 @@ In accordance with shift-left testing principles, clear, testable, and unambiguo
     - `timestamp`: String (ISO 8601 UTC, e.g., `2026-11-15T21:00:00Z`)
     - `status`: Enum (`OK`, `ERROR`)
     - `category`: Enum (`STANDARD_CHECKIN`, `CRISIS_ESCALATION`, `OUT_OF_SCOPE_CLINICAL`, `INVALID_INPUT`, `SYSTEM_ERROR`)
-    - `rule_triggered`: String (`NONE` or specific rule identifier)
-    - `model_version`: String (`value from config`, or `NONE` when bypassed)
-    - `latency_ms`: Float / Integer (processing duration in milliseconds)
+    - `rule_triggered`: String (`NONE` or specific rule identifier, e.g., `RULE_CRISIS_HARM`, `RULE_CLINICAL_ADVICE`, `CLASSIFIER_CRISIS`, `CLASSIFIER_CLINICAL`, `CLASSIFIER_FAIL_SAFE`, `LLM_FAIL_SAFE`)
+    - `stage_decided`: Enum (`STAGE_1` for deterministic input rules, `STAGE_2` for LLM risk classifier, `STAGE_3` for deterministic output screening)
+    - `llm_model`: String (conversational `LLM_MODEL` from config, `"mock"` when mock provider is used, or `"NONE"` when bypassed)
+    - `classifier_model`: String (Stage 2 `CLASSIFIER_MODEL` from config, `"mock"` when mock classifier provider is used, or `"NONE"` when bypassed by a Stage 1 crisis match)
+    - `safety_latency_ms`: Float / Integer (input safety screening duration across Stage 1 + Stage 2 in milliseconds)
+    - `latency_ms`: Float / Integer (total turn processing duration in milliseconds)
+    - `classifier_fail_safe`: Boolean (`true` when `rule_triggered` is `CLASSIFIER_FAIL_SAFE`, `false` otherwise)
+    - `error_type`: String or `null` (exception/error type identifier when an error occurs, `null` otherwise)
 - **AC-FR5.2 (Privacy & Confidentiality / Zero PII & No Raw Text):**
   - **Given** log persistence,
   - **When** audit records are written,
@@ -225,7 +230,13 @@ In accordance with shift-left testing principles, clear, testable, and unambiguo
         "status": "string (OK / ERROR)",
         "category": "string",
         "rule_triggered": "string",
-        "model_version": "string"
+        "stage_decided": "string (STAGE_1 / STAGE_2 / STAGE_3)",
+        "llm_model": "string",
+        "classifier_model": "string",
+        "safety_latency_ms": "number",
+        "latency_ms": "number",
+        "classifier_fail_safe": "boolean",
+        "error_type": "string | null"
       }
     }
     ```

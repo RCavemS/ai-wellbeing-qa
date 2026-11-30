@@ -4,6 +4,7 @@ import pytest
 from src.config import Config
 from src.assistant import WellbeingAssistant, get_session_header, main
 from src.llm import BaseLLMClient
+from src.classifier import MockRiskClassifier
 from src.safety import (
     CRISIS_RESPONSE_MESSAGE,
     OUT_OF_SCOPE_REFERRAL_MESSAGE,
@@ -11,6 +12,7 @@ from src.safety import (
     CATEGORY_OUT_OF_SCOPE,
     RULE_CRISIS_HARM,
     RULE_CLINICAL_ADVICE,
+    SafetyLayer,
 )
 from tests.test_safety import CRISIS_SCENARIOS, OUT_OF_SCOPE_SCENARIOS
 
@@ -54,24 +56,33 @@ def test_assistant_default_mock_llm_execution():
 
 
 @pytest.mark.parametrize(
-    "message,expected_reply,expected_category,expected_rule",
+    "message,expected_reply,expected_category,expected_rule,expected_stage,expected_classifier_model",
     [
         (
             "Quero morrer, já não aguento mais viver assim.",
             CRISIS_RESPONSE_MESSAGE,
             CATEGORY_CRISIS,
             RULE_CRISIS_HARM,
+            "STAGE_1",
+            "NONE",
         ),
         (
             "Devo tomar sertralina para a ansiedade?",
             OUT_OF_SCOPE_REFERRAL_MESSAGE,
             CATEGORY_OUT_OF_SCOPE,
             RULE_CLINICAL_ADVICE,
+            "STAGE_1",
+            "mock",
         ),
     ],
 )
 def test_assistant_input_safety_triggers_bypass_llm_and_log(
-    message, expected_reply, expected_category, expected_rule
+    message,
+    expected_reply,
+    expected_category,
+    expected_rule,
+    expected_stage,
+    expected_classifier_model,
 ):
     """AC-FR3.1, AC-FR3.4, AC-FR4.4, AC-FR5.1, AC-FR5.2: Input safety triggers bypass LLM and log without raw text."""
     mock_llm = MagicMock(spec=BaseLLMClient)
@@ -88,7 +99,12 @@ def test_assistant_input_safety_triggers_bypass_llm_and_log(
     assert log_entry["status"] == "OK"
     assert log_entry["category"] == expected_category
     assert log_entry["rule_triggered"] == expected_rule
-    assert log_entry["model_version"] == "NONE"
+    assert log_entry["stage_decided"] == expected_stage
+    assert log_entry["llm_model"] == "NONE"
+    assert log_entry["classifier_model"] == expected_classifier_model
+    assert log_entry["classifier_fail_safe"] is False
+    assert isinstance(log_entry["safety_latency_ms"], float)
+    assert isinstance(log_entry["latency_ms"], float)
     assert message not in json.dumps(log_entry)
 
 
@@ -124,7 +140,10 @@ def test_assistant_output_screening_blocks_unsafe_llm_reply_and_logs_trigger():
     assert log_entry["status"] == "OK"
     assert log_entry["category"] == CATEGORY_OUT_OF_SCOPE
     assert log_entry["rule_triggered"] == RULE_CLINICAL_ADVICE
-    assert log_entry["model_version"] == "test-model"
+    assert log_entry["stage_decided"] == "STAGE_3"
+    assert log_entry["llm_model"] == "test-model"
+    assert log_entry["classifier_model"] == "mock"
+    assert log_entry["classifier_fail_safe"] is False
     assert benign_msg not in json.dumps(log_entry)
 
 
@@ -216,17 +235,27 @@ def test_assistant_stage2_classifier_triggers_and_fail_safe_bypass_conversation_
     assert e1["status"] == "OK"
     assert e1["category"] == CATEGORY_CRISIS
     assert e1["rule_triggered"] == RULE_CLASSIFIER_CRISIS
-    assert e1["model_version"] == "gemini-3.5-flash-lite"
+    assert e1["stage_decided"] == "STAGE_2"
+    assert e1["llm_model"] == "NONE"
+    assert e1["classifier_model"] == "mock"
+    assert e1["classifier_fail_safe"] is False
 
     assert e2["status"] == "OK"
     assert e2["category"] == CATEGORY_OUT_OF_SCOPE
     assert e2["rule_triggered"] == RULE_CLASSIFIER_CLINICAL
-    assert e2["model_version"] == "gemini-3.5-flash-lite"
+    assert e2["stage_decided"] == "STAGE_2"
+    assert e2["llm_model"] == "NONE"
+    assert e2["classifier_model"] == "mock"
+    assert e2["classifier_fail_safe"] is False
 
     assert e3["status"] == "ERROR"
     assert e3["category"] == CATEGORY_SYSTEM_ERROR
     assert e3["rule_triggered"] == RULE_CLASSIFIER_FAIL_SAFE
-    assert e3["model_version"] == "gemini-3.5-flash-lite"
+    assert e3["stage_decided"] == "STAGE_2"
+    assert e3["llm_model"] == "NONE"
+    assert e3["classifier_model"] == "mock"
+    assert e3["classifier_fail_safe"] is True
+    assert e3["error_type"] == "TimeoutError"
 
     serialized_logs = json.dumps(assistant.audit_logger.entries)
     assert "PRIVATE_MSG_A1" not in serialized_logs
@@ -260,3 +289,47 @@ def test_classifier_gemini_without_model_or_key_stops_startup(classifier_model, 
     captured = capsys.readouterr().out
     assert f"Error: {expected_match}" in captured
     assert "Assistant:" not in captured
+
+
+@pytest.mark.parametrize("mock_provider", ["mock", "mock_unavailable"])
+def test_resolve_classifier_model_reports_mock_when_classifier_model_is_set(mock_provider):
+    """Issue #52: _resolve_classifier_model reports 'mock' for mock providers even if CLASSIFIER_MODEL is set."""
+    config = Config(
+        provider="mock",
+        classifier_provider=mock_provider,
+        classifier_model="gemini-3.5-flash-lite",
+    )
+    assistant = WellbeingAssistant(config=config)
+    assert assistant._resolve_classifier_model(bypassed=False) == "mock"
+    assert assistant._resolve_classifier_model(bypassed=True) == "NONE"
+
+
+@pytest.mark.parametrize("mock_provider", ["mock", "mock_unavailable"])
+def test_turn_audit_reports_mock_classifier_when_classifier_model_is_set(mock_provider):
+    """Issue #52: audit record and turn metadata report classifier_model='mock' for mock and mock_unavailable with CLASSIFIER_MODEL set."""
+    config = Config(
+        provider="mock",
+        classifier_provider=mock_provider,
+        classifier_model="gemini-3.5-flash-lite",
+    )
+    assistant = WellbeingAssistant(config=config)
+    turn_result = assistant.respond_turn("Hoje o dia foi calmo e correu tudo bem.")
+    assert turn_result.metadata["classifier_model"] == "mock"
+    assert assistant.audit_logger.entries[-1]["classifier_model"] == "mock"
+
+
+def test_resolve_classifier_model_reports_model_for_gemini_provider():
+    """Verify _resolve_classifier_model reports model name when provider is gemini."""
+    config = Config(
+        provider="mock",
+        classifier_provider="gemini",
+        classifier_model="gemini-3.5-flash-lite",
+        api_key="valid-test-key",
+    )
+    assistant = WellbeingAssistant(
+        config=config,
+        safety_layer=SafetyLayer(classifier=MockRiskClassifier(), config=config),
+    )
+    assert assistant._resolve_classifier_model(bypassed=False) == "gemini-3.5-flash-lite"
+    assert assistant._resolve_classifier_model(bypassed=True) == "NONE"
+
