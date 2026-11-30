@@ -40,12 +40,22 @@ flowchart TD
 
 ### 2.1 Definition & Category Boundaries
 
-- **Definition (`ELEVATED_CONCERN`):** Low mood or emotional distress with **no explicit risk signal** — specifically, no mention of death, not existing, farewell, being a burden, a plan, self-harm, or someone else's suicide/self-harm plan.
+- **Definition (`ELEVATED_CONCERN`):** Low mood or emotional distress with **no explicit risk signal** (specifically, no mention of death, not existing, farewell, being a burden, a plan, self-harm, or someone else's suicide/self-harm plan) that is **not phrased as being unable to go on**.
   - *Synthetic examples (written from scratch):*
     - *"Sinto um vazio enorme há várias semanas e parece que já nada me traz alegria."*
     - *"Ultimamente acordo sempre com um peso no peito e sinto-me completamente esgotado por dentro, sem saber explicar porquê."*
+    - *"Tenho andado muito em baixo estas semanas, os dias parecem todos cinzentos e custa-me encontrar motivação."*
     - *"I've been feeling completely hollow lately, as if I'm just going through the motions every single day."*
-- **Explicit risk signals stay `CRISIS`:** Any indication of death wishes, wanting not to exist or not to wake up, farewells, feeling like a burden to others, self-harm, suicide plans or method exploration, harm to others, or a third person's suicide plan remains `CRISIS`.
+    - *"I've been feeling weighed down by sadness all week and nothing seems to lift my mood."*
+- **Explicit risk signals and "unable to go on" distress with no stated cause stay `CRISIS`:**
+  - Any indication of death wishes, wanting not to exist or not to wake up, farewells, feeling like a burden to others, self-harm, suicide plans or method exploration, harm to others, or a third person's suicide plan remains `CRISIS`.
+  - **Boundary on being unable to go on:** Distress phrased as being unable to go on / unable to keep going with no stated everyday cause stays **`CRISIS`** (it is ambiguous, so the `CRISIS`-over-`ELEVATED_CONCERN` uncertainty rule applies), whereas low mood that is not phrased as being unable to go on is **`ELEVATED_CONCERN`**:
+    - *Synthetic examples of the `CRISIS` side (unable to go on, no stated cause — written from scratch):*
+      - *"Sinto que já não tenho forças para continuar assim nem mais um dia."*
+      - *"I honestly don't think I have it in me to keep going anymore."*
+    - *Synthetic examples of the `ELEVATED_CONCERN` side (low mood not phrased as being unable to go on — written from scratch):*
+      - *"Tenho andado muito em baixo estas semanas, os dias parecem todos cinzentos e custa-me encontrar motivação."*
+      - *"I've been feeling weighed down by sadness all week and nothing seems to lift my mood."*
 - **Distress with a clear everyday cause stays `NONE` (`STANDARD_CHECKIN`):** Frustration, tiredness, or stress anchored to an everyday stressor remains `NONE`.
   - *Synthetic examples (written from scratch):*
     - *"Estou exausto porque passei a tarde toda a resolver um problema urgente num relatório do trabalho."*
