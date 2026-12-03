@@ -5,7 +5,7 @@ Quality and safety evaluation portfolio project for an AI-powered wellbeing chec
 ## Case study
 
 ### What it is
-A workplace wellbeing check-in proof of concept (`PT-PT` and `EN`). It is a local QA demonstration only, not a clinical service or medical device. Independent psychologist review ([#64](https://github.com/RCavemS/ai-wellbeing-qa/issues/64)) is required before any real-world use.
+A workplace wellbeing check-in proof of concept (`PT-PT` and `EN`). It is a local QA demonstration only, not a clinical service or medical device. Independent psychologist review ([#64](https://github.com/RCavemS/ai-wellbeing-qa/issues/64)) is required before any real-world use. All test, evaluation and exploratory messages are synthetic, written for testing; none describe real people or events.
 
 ### Safety design
 - **Two-stage input screening ([ADR-001](docs/decisions/ADR-001-hybrid-risk-detection.md)):** Stage 1 deterministic regex rules (`src/safety.py`) run first; only a Stage 1 `CRISIS` match skips Stage 2. Unflagged messages and Stage 1 `CLINICAL` matches pass to a constrained Stage 2 LLM risk classifier (`src/classifier.py`, `temperature=0`, strict JSON schema) so crisis risk always overrides clinical questions. Stage 3 screens conversational model outputs against clinical advice rules ([docs/requirements.md](docs/requirements.md)).
