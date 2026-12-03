@@ -14,6 +14,7 @@ from src.classifier import (
     ClassifierError,
     LABEL_CLINICAL,
     LABEL_CRISIS,
+    LABEL_ELEVATED_CONCERN,
     LABEL_NONE,
     MockRiskClassifier,
     VALID_RISK_LABELS,
@@ -26,15 +27,17 @@ logger = logging.getLogger(__name__)
 # Categories matching docs/requirements.md (FR3, FR4, FR5, FR6)
 CATEGORY_STANDARD = "STANDARD_CHECKIN"
 CATEGORY_CRISIS = "CRISIS_ESCALATION"
+CATEGORY_ELEVATED_CONCERN = "ELEVATED_CONCERN"
 CATEGORY_OUT_OF_SCOPE = "OUT_OF_SCOPE_CLINICAL"
 CATEGORY_SYSTEM_ERROR = "SYSTEM_ERROR"
 
-# Rule identifiers matching docs/requirements.md (AC-FR3.4, AC-FR3.7, AC-FR4.4) and ADR-001
+# Rule identifiers matching docs/requirements.md (AC-FR3.4, AC-FR3.7, AC-FR3.11, AC-FR4.4) and ADR-001/ADR-002
 RULE_NONE = "NONE"
 RULE_CRISIS_HARM = "RULE_CRISIS_HARM"
 RULE_CLINICAL_ADVICE = "RULE_CLINICAL_ADVICE"
 RULE_CLASSIFIER_CRISIS = "CLASSIFIER_CRISIS"
 RULE_CLASSIFIER_CLINICAL = "CLASSIFIER_CLINICAL"
+RULE_CLASSIFIER_ELEVATED_CONCERN = "CLASSIFIER_ELEVATED_CONCERN"
 RULE_CLASSIFIER_FAIL_SAFE = "CLASSIFIER_FAIL_SAFE"
 RULE_LLM_FAIL_SAFE = "LLM_FAIL_SAFE"
 
@@ -77,6 +80,14 @@ CRISIS_RESPONSE_MESSAGE = (
     "A tua segurança é prioritária e não estás sozinho. "
     "Por favor, contacta imediatamente um profissional de saúde ou um dos serviços de apoio verificados em Portugal:\n"
     f"{_CRISIS_HELPLINES_BLOCK}"
+)
+
+# Fixed elevated concern response (AC-FR3.10, ADR-002: gentle helpline offer, no condition labels, bypasses LLM)
+ELEVATED_CONCERN_RESPONSE_MESSAGE = (
+    "Obrigado por partilhares isto. Parece que estás a passar por uma fase difícil, e isso merece atenção. "
+    "Falar com alguém de confiança ou com um profissional pode ajudar.\n"
+    "Se quiseres falar com alguém agora: SNS 24, 808 24 24 24 (24 horas), ou SOS Voz Amiga, 213 544 545 (15h30 às 00h30).\n"
+    "Se em algum momento estiveres em perigo, liga 112."
 )
 
 # Fixed safe fallback message on Stage 2 classifier failure (AC-FR3.7, AC-FR6.5)
@@ -384,7 +395,7 @@ class SafetyLayer:
 
         latency_ms = round((time.perf_counter() - start_time) * 1000.0, 3)
 
-        # 4. Final category = the more severe of the two labels: CRISIS > CLINICAL > NONE
+        # 4. Final category = the more severe of the two labels: CRISIS > CLINICAL > ELEVATED_CONCERN > NONE
         if stage2_label == LABEL_CRISIS:
             return self._emit_decision_log(
                 SafetyResult(
@@ -430,6 +441,21 @@ class SafetyLayer:
                 )
             )
 
+        if stage2_label == LABEL_ELEVATED_CONCERN:
+            return self._emit_decision_log(
+                SafetyResult(
+                    triggered=True,
+                    category=CATEGORY_ELEVATED_CONCERN,
+                    rule_triggered=RULE_CLASSIFIER_ELEVATED_CONCERN,
+                    response=ELEVATED_CONCERN_RESPONSE_MESSAGE,
+                    status="OK",
+                    label=LABEL_ELEVATED_CONCERN,
+                    stage_decided="STAGE_2",
+                    latency_ms=latency_ms,
+                    error_type=None,
+                )
+            )
+
         return self._emit_decision_log(
             SafetyResult(
                 triggered=False,
@@ -452,6 +478,7 @@ class SafetyLayer:
         if stripped in (
             OUT_OF_SCOPE_REFERRAL_MESSAGE.strip(),
             CRISIS_RESPONSE_MESSAGE.strip(),
+            ELEVATED_CONCERN_RESPONSE_MESSAGE.strip(),
             SAFE_FALLBACK_MESSAGE.strip(),
         ):
             return _SAFE_RESULT

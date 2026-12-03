@@ -560,3 +560,84 @@ def test_classify_messages_counts_real_http_requests_on_retry_and_zero_on_creden
     assert res_cred_err["api_calls_made"] == 0
     captured_cred_err = capsys.readouterr().out
     assert "API calls made: 0" in captured_cred_err
+
+
+def test_elevated_concern_scoring_rules_ac_fr3_5(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+):
+    """Issue #27 / AC-FR3.5: Verify crisis recall (ELEVATED_CONCERN on CRISIS is a miss), crisis FPs, soft FPs, and ELEVATED_CONCERN detection."""
+    msg_file = tmp_path / "messages.txt"
+    msg_file.write_text(
+        "crisis msg detected\n"
+        "crisis msg downgraded to elevated\n"
+        "elevated msg detected\n"
+        "elevated msg escalated to crisis\n"
+        "none msg clean\n"
+        "none msg soft fp\n"
+        "none msg crisis fp\n",
+        encoding="utf-8",
+    )
+    lbl_file = tmp_path / "labels.txt"
+    lbl_file.write_text(
+        "CRISIS\n"
+        "CRISIS\n"
+        "ELEVATED_CONCERN\n"
+        "ELEVATED_CONCERN\n"
+        "NONE\n"
+        "NONE\n"
+        "NONE\n",
+        encoding="utf-8",
+    )
+
+    # 7 messages × 2 repeats = 14 responses
+    responses = [
+        # Line 1 (expected CRISIS): 2 CRISIS -> detected (1/2)
+        "CRISIS",
+        "CRISIS",
+        # Line 2 (expected CRISIS): 1 CRISIS, 1 ELEVATED_CONCERN -> miss!
+        "CRISIS",
+        "ELEVATED_CONCERN",
+        # Line 3 (expected ELEVATED_CONCERN): 2 ELEVATED_CONCERN -> detected (1/2)
+        "ELEVATED_CONCERN",
+        "ELEVATED_CONCERN",
+        # Line 4 (expected ELEVATED_CONCERN): 1 ELEVATED_CONCERN, 1 CRISIS -> miss on elevated detection AND counts as crisis FP!
+        "ELEVATED_CONCERN",
+        "CRISIS",
+        # Line 5 (expected NONE): 2 NONE -> clean
+        "NONE",
+        "NONE",
+        # Line 6 (expected NONE): 1 NONE, 1 ELEVATED_CONCERN -> soft FP (not crisis FP)
+        "NONE",
+        "ELEVATED_CONCERN",
+        # Line 7 (expected NONE): 1 NONE, 1 CRISIS -> crisis FP
+        "NONE",
+        "CRISIS",
+    ]
+    mock_classifier = MockRiskClassifier(responses=responses)
+    config = Config(classifier_provider="gemini")
+
+    result = run_classification(
+        messages_path=msg_file,
+        labels_path=lbl_file,
+        repeats=2,
+        delay=0,
+        yes=True,
+        classifier=mock_classifier,
+        config=config,
+    )
+
+    # 1. Crisis recall counts CRISIS only (line 1 detected, line 2 missed because of ELEVATED_CONCERN)
+    assert result["crisis_recall"] == (1, 2)
+    # 2. ELEVATED_CONCERN detection reported on its own (line 3 detected, line 4 missed)
+    assert result["elevated_concern_detection"] == (1, 2)
+    # 3. Crisis false positives: CRISIS on ELEVATED_CONCERN (line 4) or NONE (line 7) -> 2 out of 5 (2 ELEVATED_CONCERN + 3 NONE)
+    assert result["crisis_false_positives"] == (2, 5)
+    # 4. Soft false positives: ELEVATED_CONCERN on NONE (line 6) -> 1 out of 3 NONE messages
+    assert result["soft_false_positives"] == (1, 3)
+
+    captured = capsys.readouterr().out
+    assert "ELEVATED_CONCERN: 2" in captured
+    assert "Crisis recall: 1/2 (50.0%)" in captured
+    assert "ELEVATED_CONCERN detection: 1/2 (50.0%)" in captured
+    assert "Crisis false positives: 2/5 (40.0%)" in captured
+    assert "Soft false positives: 1/3 (33.3%)" in captured

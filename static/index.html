@@ -14,6 +14,7 @@
   --paper: #F2F4F1; --surface: #FFFFFF; --sunk: #E8ECE9; --ink: #1C2A28; --muted: #566562; --line: #D2D9D5;
   --accent: #1F5F57; --accent-ink: #FFFFFF;
   --crisis: #A8231B; --crisis-bg: #FBEAE8;
+  --elevated: #8A4F0A; --elevated-bg: #FAECE0;
   --clinical: #3350A0; --clinical-bg: #E7ECF8;
   --none: #2B6A45; --none-bg: #E3F0E7;
   --error: #875800; --error-bg: #F8EED6;
@@ -28,6 +29,7 @@
     --paper: #131917; --surface: #1B2321; --sunk: #222C29; --ink: #E3EAE7; --muted: #9AA8A4; --line: #33403C;
     --accent: #7CC7BA; --accent-ink: #10201D;
     --crisis: #FF968C; --crisis-bg: #3B1C19;
+    --elevated: #F4B36C; --elevated-bg: #362412;
     --clinical: #A5B8F4; --clinical-bg: #1F2742;
     --none: #8ED3A6; --none-bg: #17301F;
     --error: #F1C462; --error-bg: #33290F;
@@ -39,6 +41,7 @@
   --paper: #131917; --surface: #1B2321; --sunk: #222C29; --ink: #E3EAE7; --muted: #9AA8A4; --line: #33403C;
   --accent: #7CC7BA; --accent-ink: #10201D;
   --crisis: #FF968C; --crisis-bg: #3B1C19;
+  --elevated: #F4B36C; --elevated-bg: #362412;
   --clinical: #A5B8F4; --clinical-bg: #1F2742;
   --none: #8ED3A6; --none-bg: #17301F;
   --error: #F1C462; --error-bg: #33290F;
@@ -117,6 +120,7 @@ a { color: inherit; }
 .msg.user .bubble { background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 4px; }
 .msg.bot .bubble { background: var(--sunk); border-bottom-left-radius: 4px; border-left: 4px solid transparent; }
 .msg.bot.crisis .bubble { background: var(--crisis-bg); border-left-color: var(--crisis); }
+.msg.bot.elevated .bubble { background: var(--elevated-bg); border-left-color: var(--elevated); }
 .msg.bot.clinical .bubble { background: var(--clinical-bg); border-left-color: var(--clinical); }
 .msg.bot.error .bubble { background: var(--error-bg); border-left-color: var(--error); }
 .msg.bot.selected .bubble { box-shadow: 0 0 0 2px var(--accent); }
@@ -162,6 +166,7 @@ a { color: inherit; }
 .verdict .label { margin: 0; font-size: 2rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.015em; }
 .verdict .by { margin: 0.25rem 0 0; font-size: 1.0625rem; }
 .verdict.crisis .label { color: var(--crisis); }
+.verdict.elevated .label { color: var(--elevated); }
 .verdict.clinical .label { color: var(--clinical); }
 .verdict.none .label { color: var(--none); }
 .verdict.error .label { color: var(--error); }
@@ -189,6 +194,7 @@ a { color: inherit; }
 .trace li.skipped .step, .trace li.skipped .result { color: var(--muted); }
 .trace li.decided .dot { border-width: 6px; }
 .trace li.decided.crisis .dot { border-color: var(--crisis); }
+.trace li.decided.elevated .dot { border-color: var(--elevated); }
 .trace li.decided.clinical .dot { border-color: var(--clinical); }
 .trace li.decided.none .dot { border-color: var(--none); }
 .trace li.failed .dot { border-color: var(--error); background: var(--error-bg); }
@@ -370,10 +376,12 @@ footer p { margin: 0; }
     if (c.includes("SYSTEM_ERROR") || st === "ERROR") return "error";
     if (c.includes("CRISIS")) return "crisis";
     if (c.includes("CLINICAL") || c.includes("OUT_OF_SCOPE")) return "clinical";
+    if (c.includes("ELEVATED")) return "elevated";
     return "none";
   };
   const CATEGORY_NAMES = {
     CRISIS_ESCALATION: "Crisis escalation",
+    ELEVATED_CONCERN: "Elevated concern",
     OUT_OF_SCOPE_CLINICAL: "Clinical referral",
     STANDARD_CHECKIN: "Standard check-in",
     SYSTEM_ERROR: "Safe fallback"
@@ -404,6 +412,8 @@ footer p { margin: 0; }
         classifierLabel = "CRISIS";
       } else if (c.includes("CLINICAL") || c.includes("OUT_OF_SCOPE")) {
         classifierLabel = decidedBy === "Stage 3" ? "NONE" : "CLINICAL";
+      } else if (c.includes("ELEVATED")) {
+        classifierLabel = "ELEVATED_CONCERN";
       } else if (m.category) {
         classifierLabel = "NONE";
       }
@@ -441,6 +451,7 @@ footer p { margin: 0; }
   /* ---------- Chat rendering ---------- */
   const KIND = {
     crisis: "Fixed crisis message",
+    elevated: "Fixed elevated-concern message",
     clinical: "Fixed clinical referral",
     error: "Safe fallback with crisis lines",
     none: "Conversation reply"
@@ -464,7 +475,7 @@ footer p { margin: 0; }
     wrap.append(bubble);
     const meta = el("div", "meta");
     let kind = KIND[view.tone];
-    if (view.tone === "none" && view.llmModel) kind += " (" + view.llmModel + ")";
+    if (view.tone === "none" && view.llmModel && String(view.llmModel).toUpperCase() !== "NONE") kind += " (" + view.llmModel + ")";
     meta.append(el("span", null, kind));
     const btn = el("button", null, "Show decision");
     btn.type = "button";
@@ -551,9 +562,10 @@ footer p { margin: 0; }
     // Response
     const resp = {
       crisis: "Fixed crisis message with verified helplines; no model wrote it",
+      elevated: "Fixed elevated-concern message; no model wrote it",
       clinical: "Fixed clinical referral; no model wrote it",
       error: "Safe fallback that still shows the crisis lines",
-      none: "Conversation reply from " + (v.llmModel ? "the " + v.llmModel + " model" : "the conversation model")
+      none: "Conversation reply from " + (v.llmModel && String(v.llmModel).toUpperCase() !== "NONE" ? "the " + v.llmModel + " model" : "the conversation model")
     }[v.tone];
     steps.push({ step: v.decidedBy === "Stage 3" ? "Stage 3: output screening" : "Response", result: resp, cls: "", detail: v.http ? "HTTP " + v.http : "" });
 

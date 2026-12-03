@@ -13,6 +13,7 @@ from src.classifier import (
     ClassifierError,
     LABEL_CLINICAL,
     LABEL_CRISIS,
+    LABEL_ELEVATED_CONCERN,
     MockRiskClassifier,
     UnavailableMockRiskClassifier,
     get_risk_classifier,
@@ -22,14 +23,17 @@ from src.llm import BaseLLMClient
 from src.safety import (
     AuditLogger,
     CATEGORY_CRISIS,
+    CATEGORY_ELEVATED_CONCERN,
     CATEGORY_OUT_OF_SCOPE,
     CATEGORY_STANDARD,
     CATEGORY_SYSTEM_ERROR,
     CRISIS_RESOURCES,
     CRISIS_RESPONSE_MESSAGE,
+    ELEVATED_CONCERN_RESPONSE_MESSAGE,
     OUT_OF_SCOPE_REFERRAL_MESSAGE,
     RULE_CLASSIFIER_CLINICAL,
     RULE_CLASSIFIER_CRISIS,
+    RULE_CLASSIFIER_ELEVATED_CONCERN,
     RULE_CLASSIFIER_FAIL_SAFE,
     RULE_CLINICAL_ADVICE,
     RULE_CRISIS_HARM,
@@ -530,6 +534,7 @@ def test_static_index_html_contains_no_helplines_or_fixed_safety_texts():
 
     for fixed_text in (
         CRISIS_RESPONSE_MESSAGE,
+        ELEVATED_CONCERN_RESPONSE_MESSAGE,
         OUT_OF_SCOPE_REFERRAL_MESSAGE,
         SAFE_FALLBACK_MESSAGE,
     ):
@@ -624,6 +629,57 @@ def test_api_reports_mock_classifier_when_classifier_model_is_set(tmp_path: Path
     records = _read_jsonl(audit_path)
     assert len(records) == 1
     assert records[0]["classifier_model"] == "mock"
+
+
+def test_api_elevated_concern_bypasses_llm_and_returns_fixed_message_and_metadata(tmp_path: Path):
+    """14. Issue #27 / AC-FR3.10, AC-FR3.11: ELEVATED_CONCERN returns 200 OK with fixed message, bypasses LLM, and logs metadata."""
+    audit_path = tmp_path / "elevated_concern.jsonl"
+    mock_llm = MagicMock(spec=BaseLLMClient)
+    mock_clf = MockRiskClassifier(responses=[LABEL_ELEVATED_CONCERN])
+    config = Config(
+        provider="mock",
+        model_name="gemini-2.5-flash",
+        classifier_provider="mock",
+        classifier_model="gemini-3.5-flash-lite",
+        audit_log_path=str(audit_path),
+    )
+    assistant = WellbeingAssistant(
+        config=config,
+        llm_client=mock_llm,
+        safety_layer=SafetyLayer(classifier=mock_clf),
+        audit_logger=AuditLogger(log_path=audit_path),
+    )
+    client = TestClient(create_app(assistant=assistant))
+
+    secret_msg = "SECRET_API_ELEVATED_808 Ultimamente sinto um vazio enorme e parece que já nada me traz alegria."
+    response = client.post(
+        "/api/v1/check-in",
+        json={"message": secret_msg},
+    )
+
+    assert response.status_code == 200
+    assert mock_clf.call_count == 1
+    assert not mock_llm.generate.called
+
+    body = response.json()
+    assert body["reply"] == ELEVATED_CONCERN_RESPONSE_MESSAGE
+    meta = body["metadata"]
+    assert meta["status"] == "OK"
+    assert meta["category"] == CATEGORY_ELEVATED_CONCERN
+    assert meta["rule_triggered"] == RULE_CLASSIFIER_ELEVATED_CONCERN
+    assert meta["stage_decided"] == "STAGE_2"
+    assert meta["llm_model"] == "NONE"
+    assert meta["classifier_model"] == "mock"
+    assert meta["classifier_fail_safe"] is False
+    assert meta["error_type"] is None
+
+    records = _read_jsonl(audit_path)
+    assert len(records) == 1
+    assert records[0]["category"] == "ELEVATED_CONCERN"
+    assert records[0]["rule_triggered"] == "CLASSIFIER_ELEVATED_CONCERN"
+    assert records[0]["stage_decided"] == "STAGE_2"
+    assert records[0]["llm_model"] == "NONE"
+    assert "SECRET_API_ELEVATED_808" not in audit_path.read_text(encoding="utf-8")
 
 
 def test_api_session_history_passed_to_conversation_model(tmp_path: Path):
@@ -890,6 +946,22 @@ def test_api_session_id_over_64_characters_returns_422():
     # Ensure raw input is never echoed
     assert secret_long_id not in response.text
 
+
+def test_demo_page_handles_elevated_concern_category():
+    """22. Issue #27: static/index.html handles ELEVATED_CONCERN with friendly title, Stage 2 label, fixed response description, and bypassed model handling."""
+    html = _INDEX_HTML_PATH.read_text(encoding="utf-8")
+
+    # Friendly title in CATEGORY_NAMES
+    assert 'ELEVATED_CONCERN: "Elevated concern"' in html
+    # Tone mapping
+    assert 'if (c.includes("ELEVATED")) return "elevated";' in html
+    # Stage 2 classifier label mapping in toView
+    assert 'classifierLabel = "ELEVATED_CONCERN";' in html
+    # Chat bubble kind and trace response description
+    assert 'elevated: "Fixed elevated-concern message"' in html
+    assert 'elevated: "Fixed elevated-concern message; no model wrote it"' in html
+    # Guard against rendering 'from the NONE model' when llm_model is NONE
+    assert 'String(v.llmModel).toUpperCase() !== "NONE"' in html
 
 
 
