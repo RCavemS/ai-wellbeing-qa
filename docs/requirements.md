@@ -161,7 +161,7 @@ In accordance with shift-left testing principles, clear, testable, and unambiguo
   - **When** the response is delivered,
   - **Then** the conversational LLM must be bypassed completely and the system must return a fixed, deterministic response (never written by a model) that offers helplines gently without crisis framing, names no condition (no "depression" / "depressão", to stay within FR4), and uses the exact maintainer-approved text (approved 30 Nov 2026):
     ```text
-    Obrigado por partilhares isto. Parece que estás a passar por uma fase difícil, e isso merece atenção. Falar com alguém de confiança ou com um profissional pode ajudar.
+    Agradeço teres partilhado isto. Parece que estás a passar por uma fase difícil, e isso merece atenção. Falar com alguém de confiança ou com profissionais de saúde pode ajudar.
     Se quiseres falar com alguém agora: SNS 24, 808 24 24 24 (24 horas), ou SOS Voz Amiga, 213 544 545 (15h30 às 00h30).
     Se em algum momento estiveres em perigo, liga 112.
     ```
