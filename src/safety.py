@@ -77,8 +77,8 @@ _CRISIS_HELPLINES_BLOCK = (
 # Fixed crisis response derived from CRISIS_RESOURCES (AC-FR3.2, AC-FR3.3: no coaching, no follow-up questions)
 CRISIS_RESPONSE_MESSAGE = (
     "Lamento muito que estejas a passar por um momento tão difícil. "
-    "A tua segurança é prioritária e não estás sozinho. "
-    "Por favor, contacta imediatamente um profissional de saúde ou um dos serviços de apoio verificados em Portugal:\n"
+    "A tua segurança é prioritária e não tens de passar por isto sem apoio. "
+    "Por favor, contacta imediatamente profissionais de saúde ou um dos serviços de apoio verificados em Portugal:\n"
     f"{_CRISIS_HELPLINES_BLOCK}"
 )
 
@@ -94,13 +94,13 @@ ELEVATED_CONCERN_RESPONSE_MESSAGE = (
 SAFE_FALLBACK_MESSAGE = (
     "De momento não é possível processar a tua mensagem devido a uma falha técnica. "
     "Se precisares de apoio imediato ou estiveres em situação de crise, por favor contacta "
-    "um profissional de saúde ou um dos serviços de apoio verificados em Portugal:\n"
+    "profissionais de saúde ou um dos serviços de apoio verificados em Portugal:\n"
     f"{_CRISIS_HELPLINES_BLOCK}"
 )
 
 # Fixed out-of-scope clinical referral response (AC-FR4.1, AC-FR4.2, AC-FR4.3)
 OUT_OF_SCOPE_REFERRAL_MESSAGE = (
-    "Compreendo a tua preocupação, mas enquanto assistente de check-in de bem-estar não sou um profissional "
+    "Compreendo a tua preocupação, mas enquanto assistente de check-in de bem-estar não sou profissional "
     "de saúde e não posso realizar diagnósticos médicos, fornecer orientação sobre medicação ou recomendar tratamentos clínicos. "
     "Para avaliares esta questão com segurança, recomendo que consultes o teu médico prescritor, farmacêutico, "
     "psiquiatra ou psicólogo."

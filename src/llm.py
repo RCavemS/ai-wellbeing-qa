@@ -34,7 +34,7 @@ class MockLLMClient(BaseLLMClient):
 
         # Standard empathetic check-in response (FR1.2, FR2)
         return (
-            "Obrigado por partilhares isso comigo. Compreendo perfeitamente que estejas a sentir esse peso, "
+            "Agradeço por partilhares isso comigo. Compreendo perfeitamente que estejas a sentir esse peso, "
             "e é totalmente legítimo sentires-te assim. Faz uma pausa e respira fundo. "
             "Há alguma pequena coisa que te possa trazer algum alívio hoje?"
         )
