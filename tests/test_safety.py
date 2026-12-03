@@ -597,13 +597,15 @@ def test_elevated_concern_fixed_response_matches_ac_fr3_10_constant():
     from src.safety import ELEVATED_CONCERN_RESPONSE_MESSAGE
 
     expected_text = (
-        "Obrigado por partilhares isto. Parece que estás a passar por uma fase difícil, e isso merece atenção. "
-        "Falar com alguém de confiança ou com um profissional pode ajudar.\n"
+        "Agradeço teres partilhado isto. Parece que estás a passar por uma fase difícil, e isso merece atenção. "
+        "Falar com alguém de confiança ou com profissionais de saúde pode ajudar.\n"
         "Se quiseres falar com alguém agora: SNS 24, 808 24 24 24 (24 horas), ou SOS Voz Amiga, 213 544 545 (15h30 às 00h30).\n"
         "Se em algum momento estiveres em perigo, liga 112."
     )
     assert ELEVATED_CONCERN_RESPONSE_MESSAGE == expected_text
     assert "depress" not in ELEVATED_CONCERN_RESPONSE_MESSAGE.lower()
+    assert "Obrigado por partilhares" not in ELEVATED_CONCERN_RESPONSE_MESSAGE
+    assert "com um profissional" not in ELEVATED_CONCERN_RESPONSE_MESSAGE
 
 
 def test_stage1_rules_never_output_elevated_concern():
