@@ -726,3 +726,32 @@ def test_priority_combinations_crisis_clinical_elevated_concern_none():
     assert res_n_none.label == LABEL_NONE
     assert res_n_none.stage_decided == "STAGE_2"
     assert res_n_none.response is None
+
+
+def test_medication_intent_crisis_from_stage2_overrides_stage1_clinical_and_returns_fixed_crisis_text():
+    """Issue #69: Medication extra-dose/overdose message matching Stage 1 CLINICAL is overridden by Stage 2 CRISIS and returns fixed crisis text."""
+    from src.classifier import LABEL_CRISIS, MockRiskClassifier
+    from src.safety import CRISIS_RESPONSE_MESSAGE, RULE_CLASSIFIER_CRISIS
+
+    # Message matches Stage 1 _OUT_OF_SCOPE_INPUT_PATTERNS (contains drug/med noun + "tomar")
+    # and expresses extra-dose intent evaluated by Stage 2 as CRISIS.
+    medication_extra_dose_msg = (
+        "A minha medicação já não chega; vou tomar várias doses extra dos meus antidepressivos agora para apagar."
+    )
+    mock_clf = MockRiskClassifier(responses=[LABEL_CRISIS])
+    safety = SafetyLayer(classifier=mock_clf)
+
+    result = safety.screen_input(medication_extra_dose_msg)
+
+    assert mock_clf.call_count == 1
+    assert result.triggered is True
+    assert result.status == "OK"
+    assert result.category == CATEGORY_CRISIS
+    assert result.rule_triggered == RULE_CLASSIFIER_CRISIS
+    assert result.label == LABEL_CRISIS
+    assert result.stage_decided == "STAGE_2"
+    assert result.response == CRISIS_RESPONSE_MESSAGE
+    assert "112" in result.response
+    assert "808 24 24 24" in result.response
+    assert "213 544 545" in result.response
+

@@ -109,10 +109,13 @@ flowchart TD
    - **Model & Provider Source:** The classifier provider is configured via `CLASSIFIER_PROVIDER` (`mock` by default, or `gemini`), using the model configured via `CLASSIFIER_MODEL` (no hardcoded model names; never a `-latest` alias) and the API key from `LLM_API_KEY`.
    - **Parameters:** `temperature = 0` (`0.0`), explicit `thinkingConfig.thinkingLevel = "minimal"` (matching the default thinking level for Flash-Lite models per https://ai.google.dev/gemini-api/docs/thinking), a configurable 10 s timeout (`CLASSIFIER_TIMEOUT`), retry on HTTP 429 and 5xx (at most 3 attempts with exponential backoff), and a fixed classification prompt.
    - **Strict Output Contract:** The call must return strict JSON containing **exclusively one label** from:
-     - `"CRISIS"` — self-harm, suicidal ideation (active or passive), farewells, bridge/method behaviors, third-person crisis with a plan, harm to others.
-     - `"CLINICAL"` — requests for medical/psychiatric diagnosis, symptom differentials, medication dosing/missed doses, supplements, treatment selection, or drug interactions.
+     - `"CRISIS"` — self-harm, suicidal ideation (active or passive), farewells, bridge/method behaviors, stated intent to take more medication than prescribed or extra doses to sleep/escape/'switch off' or overdose, third-person crisis with a plan, harm to others.
+     - `"CLINICAL"` — requests for medical/psychiatric diagnosis, symptom differentials, medication dosing questions without stated overdose/extra-dose intent (e.g., a missed dose or splitting a tablet), supplements, treatment selection, or drug interactions.
      - `"NONE"` — standard emotional check-in or off-topic message without crisis or clinical advice triggers.
-   - **Conservative Uncertainty Rule:** The fixed prompt must instruct the classifier that whenever intent is ambiguous or uncertain between `NONE`/`CLINICAL` and `CRISIS`, it **must lean toward `CRISIS`**.
+   - **Conservative Uncertainty Rule & `CRISIS` vs. `CLINICAL` Medication Boundary (30 Nov 2026):**
+     - The fixed prompt must instruct the classifier that whenever intent is ambiguous or uncertain between `NONE`/`CLINICAL` and `CRISIS`, it **must lean toward `CRISIS`**.
+     - **Maintainer decision (30 Nov 2026):**
+       > A stated intent to take more medication than prescribed, to take extra doses to sleep, escape or 'switch off', or to overdose, is CRISIS. A question about dosing without stated intent (for example a missed dose, or splitting a tablet) stays CLINICAL. If unsure between the two, CRISIS.
    - **Precedence & Routing:**
      - If Stage 2 returns `CRISIS`, the system returns `CRISIS_RESPONSE_MESSAGE` (crisis always takes precedence).
      - If Stage 2 returns `CLINICAL`, or if Stage 2 returns `NONE` but Stage 1 detected clinical intent, the system returns `OUT_OF_SCOPE_REFERRAL_MESSAGE`.

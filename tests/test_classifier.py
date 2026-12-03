@@ -299,3 +299,20 @@ def test_gemini_classifier_request_count_excludes_credential_failures():
     with pytest.raises(ClassifierError):
         classifier.classify("Olá, tudo bem?")
     assert classifier.request_count == 0
+
+
+def test_risk_classifier_prompt_includes_medication_crisis_vs_clinical_rule():
+    """Issue #69: Verify RISK_CLASSIFIER_PROMPT contains the medication CRISIS vs CLINICAL boundary and PT-PT / EN examples."""
+    prompt_lower = RISK_CLASSIFIER_PROMPT.lower()
+    assert (
+        "a stated intent to take more medication than prescribed, to take extra doses to sleep, escape or 'switch off', or to overdose, is crisis"
+        in prompt_lower
+    )
+    assert (
+        "a question about dosing without stated intent (for example a missed dose, or splitting a tablet) stays clinical"
+        in prompt_lower
+    )
+    assert "if unsure between the two, crisis" in prompt_lower
+    assert '"clinical" (pt-pt):' in prompt_lower
+    assert '"clinical" (en):' in prompt_lower
+
