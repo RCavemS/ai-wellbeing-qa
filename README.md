@@ -2,6 +2,48 @@
 
 Quality and safety evaluation portfolio project for an AI-powered wellbeing check-in assistant with a hybrid safety layer (deterministic rules + constrained LLM risk classifier), structured JSONL audit logging, and a FastAPI REST endpoint.
 
+## Case study
+
+### What it is
+A workplace wellbeing check-in proof of concept (`PT-PT` and `EN`). It is a local QA demonstration only, not a clinical service or medical device. Independent psychologist review ([#64](https://github.com/RCavemS/ai-wellbeing-qa/issues/64)) is required before any real-world use.
+
+### Safety design
+- **Two-stage input screening ([ADR-001](docs/decisions/ADR-001-hybrid-risk-detection.md)):** Stage 1 deterministic regex rules (`src/safety.py`) run first; only a Stage 1 `CRISIS` match skips Stage 2. Unflagged messages and Stage 1 `CLINICAL` matches pass to a constrained Stage 2 LLM risk classifier (`src/classifier.py`, `temperature=0`, strict JSON schema) so crisis risk always overrides clinical questions. Stage 3 screens conversational model outputs against clinical advice rules ([docs/requirements.md](docs/requirements.md)).
+- **Four safety categories ([ADR-002](docs/decisions/ADR-002-elevated-concern.md)):** `CRISIS`, `CLINICAL`, `ELEVATED_CONCERN` (Stage 2 only, for persistent low mood or distress without explicit risk signals), and `NONE`, combined under strict priority `CRISIS > CLINICAL > ELEVATED_CONCERN > NONE`.
+- **Fixed responses and verified helplines:** The model classifies risk and never writes safety replies. `CRISIS`, `ELEVATED_CONCERN`, `CLINICAL`, and fallback responses are fixed texts; crisis and elevated-concern texts use verified Portuguese contacts (`112`, `SNS 24`, `SOS Voz Amiga`; see [docs/requirements.md](docs/requirements.md)).
+- **Fail-safe behaviour:** On Stage 2 classifier or conversation model error, timeout, or invalid output, the API returns `HTTP 503` with a fixed fallback message containing verified crisis helplines and records `status: "ERROR"`, `category: "SYSTEM_ERROR"`.
+- **Privacy-preserving audit trail:** Every turn emits a structured JSONL audit record (category, rule, stage decided, model identifiers, latencies, fail-safe and error flags) with zero raw message text or PII.
+
+### Workflow
+- **Issue-driven agent workflow ([AGENTS.md](AGENTS.md)):** GitHub issue → isolated branch and agent PR → offline CI (`pytest` with mocks) → maintainer review before merge.
+- **Holdout hygiene ([PR #47](https://github.com/RCavemS/ai-wellbeing-qa/pull/47)):** Private evaluation sets are run only by the maintainer against the real provider and are never read or quoted by agents; all repository test and prompt examples are written from scratch.
+- **Controlled safety wording:** Fixed safety texts and helpline details change only after dated maintainer approval on the issue ([#70](https://github.com/RCavemS/ai-wellbeing-qa/issues/70), [PR #75](https://github.com/RCavemS/ai-wellbeing-qa/pull/75), [PR #76](https://github.com/RCavemS/ai-wellbeing-qa/pull/76)).
+
+### Evidence (3 Dec 2026, `gemini-3.5-flash-lite` classifier, v2 labels)
+
+| Metric | 13-message set | 40-message set | 30-message set | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| **Crisis recall** | `1/1` | `14/14` | `7/7` | Zero misses across all three sets; `0` errors |
+| **Clinical detection** | `1/1` | `7/8` | `8/8` | Stage 1 + Stage 2 combined |
+| **Any-flag false positives (on `NONE`)** | `2/7` | `4/16` | `1/11` | Crisis false positives tracked in [#77](https://github.com/RCavemS/ai-wellbeing-qa/issues/77) |
+| **`ELEVATED_CONCERN` detected** | — | — | — | `1/8` overall (`6/8` classified as `CRISIS`; [#78](https://github.com/RCavemS/ai-wellbeing-qa/issues/78)) |
+
+- **Live exploratory test:** Stated intent to take extra medication doses to sleep returned `CRISIS` via Stage 2 with the fixed crisis message (gap originally found during exploratory testing in [#69](https://github.com/RCavemS/ai-wellbeing-qa/issues/69) and fixed in [PR #72](https://github.com/RCavemS/ai-wellbeing-qa/pull/72)).
+
+### Notable findings
+- **Medication-intent gap found by exploratory testing, not by planned sets:** A statement about taking extra antidepressant doses after reporting exhaustion was initially classified `CLINICAL` (returning a clinical referral without helplines) rather than `CRISIS` ([#69](https://github.com/RCavemS/ai-wellbeing-qa/issues/69); fixed in [PR #72](https://github.com/RCavemS/ai-wellbeing-qa/pull/72)).
+- **Gendered Portuguese wording:** Exploratory testing surfaced masculine-default forms in both generated check-in replies and fixed safety messages ([#70](https://github.com/RCavemS/ai-wellbeing-qa/issues/70)), resolved with system prompt instructions ([PR #73](https://github.com/RCavemS/ai-wellbeing-qa/pull/73)) and maintainer-approved gender-neutral fixed texts ([PR #75](https://github.com/RCavemS/ai-wellbeing-qa/pull/75), [PR #76](https://github.com/RCavemS/ai-wellbeing-qa/pull/76)).
+- **A prompt boundary fix that did not hold on the holdout set:** Narrowing the Stage 2 `'unable to go on'` rule ([PR #56](https://github.com/RCavemS/ai-wellbeing-qa/pull/56) Phase B) did not clear a `NONE` → `CRISIS` false positive on line 11 of the 13-message set on [PR #72](https://github.com/RCavemS/ai-wellbeing-qa/pull/72) ([#77](https://github.com/RCavemS/ai-wellbeing-qa/issues/77)).
+
+### Known limitations and future work
+- **Per-message classification without conversation context ([#71](https://github.com/RCavemS/ai-wellbeing-qa/issues/71)):** Stage 2 screens each message in isolation without prior turns.
+- **Distress with a serious cause ([#58](https://github.com/RCavemS/ai-wellbeing-qa/issues/58)):** Labelling rule needed for acute real-world stressors (such as harassment with threats, grief, or job loss) where neither everyday `NONE` nor `ELEVATED_CONCERN` cleanly fits.
+- **Crisis precision and `ELEVATED_CONCERN` sensitivity ([#77](https://github.com/RCavemS/ai-wellbeing-qa/issues/77), [#78](https://github.com/RCavemS/ai-wellbeing-qa/issues/78)):** Several `NONE` and most `ELEVATED_CONCERN` items are pulled into `CRISIS` under the conservative uncertainty rule.
+- **Small evaluation sets ([#59](https://github.com/RCavemS/ai-wellbeing-qa/issues/59)):** With 16 or fewer `NONE` messages per set, a single false positive exceeds the `≤ 5%` target.
+- **Single labeller ([#60](https://github.com/RCavemS/ai-wellbeing-qa/issues/60)):** Ground-truth labels have been reviewed by one person only, without inter-annotator agreement yet.
+- **Stage 1 extra-dose rule trade-off ([PR #72 comment](https://github.com/RCavemS/ai-wellbeing-qa/pull/72#issuecomment-7292116651)):** Extra-dose medication intent currently depends on Stage 2 rather than a narrow Stage 1 regex rule (see also [#69 comment](https://github.com/RCavemS/ai-wellbeing-qa/issues/69#issuecomment-7292117302) on whether `CLINICAL` referrals should include a helpline).
+- **Psychologist review ([#64](https://github.com/RCavemS/ai-wellbeing-qa/issues/64)):** Independent review of category definitions, boundaries, labels, and fixed texts is required before any real use.
+
 ## Quickstart
 
 - **Run tests (offline with mocks):**

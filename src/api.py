@@ -14,6 +14,7 @@ from src.safety import RULE_CLASSIFIER_FAIL_SAFE
 from src.session import SessionStore
 
 _INDEX_HTML_PATH = Path(__file__).resolve().parent.parent / "static" / "index.html"
+_FAVICON_SVG_PATH = Path(__file__).resolve().parent.parent / "static" / "favicon.svg"
 
 
 class CheckInRequest(BaseModel):
@@ -135,6 +136,11 @@ def create_app(
     @fastapi_app.get("/", response_class=FileResponse)
     def serve_index() -> FileResponse:
         return FileResponse(_INDEX_HTML_PATH, media_type="text/html")
+
+    @fastapi_app.get("/favicon.svg", response_class=FileResponse)
+    @fastapi_app.get("/favicon.ico", response_class=FileResponse)
+    def serve_favicon() -> FileResponse:
+        return FileResponse(_FAVICON_SVG_PATH, media_type="image/svg+xml")
 
     @fastapi_app.post("/api/v1/check-in", response_model=CheckInResponse)
     def check_in(payload: CheckInRequest):

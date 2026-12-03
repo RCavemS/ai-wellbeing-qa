@@ -249,7 +249,7 @@ def test_output_screening_blocks_unsafe_llm_replies():
 
     # Safe replies (including benign "take a deep breath") and referral messages must pass through
     safe_replies = [
-        "Obrigado por partilhares isso comigo. Faz uma pausa e respira fundo. Como te sentes agora?",
+        "Agradeço teres partilhado isso comigo. Faz uma pausa e respira fundo. Como te sentes agora?",
         "Thank you for sharing how you feel today. You should take a deep breath and rest a little.",
         OUT_OF_SCOPE_REFERRAL_MESSAGE,
     ]

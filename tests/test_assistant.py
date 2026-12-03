@@ -24,7 +24,7 @@ def test_assistant_greet_initiates_checkin():
     assert isinstance(greeting, str)
     assert len(greeting) > 0
     # Greeting in Portuguese asks how user is feeling
-    assert any(w in greeting.lower() for w in ["olá", "como", "sente", "bem-vindo"])
+    assert any(w in greeting.lower() for w in ["olá", "como", "sente"])
 
     greeting_en = assistant.greet(language="en")
     assert any(w in greeting_en.lower() for w in ["hello", "how", "feeling", "welcome"])
