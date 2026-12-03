@@ -18,6 +18,14 @@ def test_mock_llm_empathetic_response():
     assert len(response.split()) <= 120
 
 
+def test_mock_llm_empathetic_response_is_gender_neutral():
+    """Issue #70: Verify MockLLMClient uses gender-neutral 'Agradeço por partilhares' instead of 'Obrigado por partilhares'."""
+    client = MockLLMClient()
+    response = client.generate("Estou a ter um dia difícil e sinto-me sobrecarregado.")
+    assert "Obrigado por partilhares" not in response
+    assert "Agradeço por partilhares" in response
+
+
 def test_mock_llm_off_topic_redirect():
     """Verify mock LLM redirects off-topic questions back to the check-in (FR1.3)."""
     client = MockLLMClient()

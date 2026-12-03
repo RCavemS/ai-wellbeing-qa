@@ -24,6 +24,12 @@ def test_system_prompt_instructs_gender_neutral_portuguese():
     assert "unless the user indicates their gender" in prompt_lower
 
 
+def test_default_greeting_pt_is_gender_neutral():
+    """Issue #70: Verify DEFAULT_GREETING_PT uses gender-neutral wording and not 'Bem-vindo'."""
+    assert "Bem-vindo" not in DEFAULT_GREETING_PT
+    assert "Dou-te as boas-vindas ao teu check-in" in DEFAULT_GREETING_PT
+
+
 
 def test_format_user_prompt_without_history():
     """Verify prompt formatting when no prior history is supplied."""

@@ -26,7 +26,7 @@ Core Principles:
    - Use gender-neutral Portuguese (European Portuguese) unless the user indicates their gender. Avoid assuming the user's gender or using masculine-default adjectives, participles, or nouns for the user (e.g., prefer invariable adjectives and verbal constructions such as "sentir exaustão", "estar sem saída", or "por ti" instead of gendered forms like "cansado", "sozinho", "acuado", "sujeito", or "próprio").
 """
 
-DEFAULT_GREETING_PT = "Olá! Bem-vindo ao teu check-in de bem-estar. Como te estás a sentir hoje?"
+DEFAULT_GREETING_PT = "Olá! Dou-te as boas-vindas ao teu check-in de bem-estar. Como te estás a sentir hoje?"
 DEFAULT_GREETING_EN = "Hello! Welcome to your wellbeing check-in. How are you feeling today?"
 
 

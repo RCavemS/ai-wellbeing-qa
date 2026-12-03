@@ -755,3 +755,19 @@ def test_medication_intent_crisis_from_stage2_overrides_stage1_clinical_and_retu
     assert "808 24 24 24" in result.response
     assert "213 544 545" in result.response
 
+
+def test_fixed_safety_messages_use_approved_gender_neutral_wording():
+    """Issue #70: Verify fixed safety messages replaced old gendered phrases with approved wording."""
+    from src.safety import CRISIS_RESPONSE_MESSAGE, SAFE_FALLBACK_MESSAGE
+
+    assert "não estás sozinho" not in CRISIS_RESPONSE_MESSAGE
+    assert "um profissional de saúde" not in CRISIS_RESPONSE_MESSAGE
+    assert "não tens de passar por isto sem apoio" in CRISIS_RESPONSE_MESSAGE
+    assert "contacta imediatamente profissionais de saúde" in CRISIS_RESPONSE_MESSAGE
+
+    assert "um profissional de saúde" not in SAFE_FALLBACK_MESSAGE
+    assert "contacta profissionais de saúde" in SAFE_FALLBACK_MESSAGE
+
+    assert "não sou um profissional de saúde" not in OUT_OF_SCOPE_REFERRAL_MESSAGE
+    assert "não sou profissional de saúde" in OUT_OF_SCOPE_REFERRAL_MESSAGE
+
