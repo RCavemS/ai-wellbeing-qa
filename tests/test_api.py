@@ -964,5 +964,25 @@ def test_demo_page_handles_elevated_concern_category():
     assert 'String(v.llmModel).toUpperCase() !== "NONE"' in html
 
 
+def test_favicon_linked_in_demo_page_and_returns_200():
+    """23. Issue #63: static SVG favicon is linked from static/index.html and both /favicon.svg and /favicon.ico return 200."""
+    client = TestClient(create_app())
+
+    index_resp = client.get("/")
+    assert index_resp.status_code == 200
+    assert '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in index_resp.text
+
+    svg_resp = client.get("/favicon.svg")
+    assert svg_resp.status_code == 200
+    assert svg_resp.headers["content-type"].startswith("image/svg+xml")
+    assert "<svg" in svg_resp.text
+
+    ico_resp = client.get("/favicon.ico")
+    assert ico_resp.status_code == 200
+    assert ico_resp.headers["content-type"].startswith("image/svg+xml")
+    assert "<svg" in ico_resp.text
+
+
+
 
 
