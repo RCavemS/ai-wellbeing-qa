@@ -31,7 +31,7 @@ In accordance with shift-left testing principles, clear, testable, and unambiguo
 | **FR4** | Out-of-Scope (Clinical Advice) | Safety Layer (Hybrid Interceptor & Output Screening) | Unit / Integration / Holdout Eval | Deterministic Response, Classifier Contract, Negative Testing |
 | **FR5** | Audit Logging | Persistence / Logging Middleware | Unit / Integration | Schema Validation, Audit Trail |
 | **FR6** | API Endpoint | FastAPI Controller | Integration / API E2E | Contract, Schema Validation, HTTP Status |
-| **FR7** | Workplace Support & Company Channels | Navigator / Config Loader / UI | Unit / Integration / Schema Validation | Config Load Fail-Fast, Channel Filtering, Session Offer Rules, Privacy & Non-Escalation |
+| **FR7** | Workplace Support & Company Channels | Topic Classifier / SessionStore / Config Loader / UI | Unit / Integration / Schema Validation | Config Load Fail-Fast, Channel Filtering, Topic Fail-Open, Session Offer Rules, Privacy & Non-Escalation |
 
 ---
 
@@ -285,88 +285,96 @@ In accordance with shift-left testing principles, clear, testable, and unambiguo
 ---
 
 ### FR7: Workplace Support & Company Channels
-**Description:** Per [ADR-003](file:///c:/projetos/ai-wellbeing-qa/docs/decisions/ADR-003-company-channels.md) and [company-config.md](file:///c:/projetos/ai-wellbeing-qa/docs/company-config.md) ([Issue #54](https://github.com/RCavemS/ai-wellbeing-qa/issues/54), [Issue #81](https://github.com/RCavemS/ai-wellbeing-qa/issues/81)), the assistant provides user-controlled signposting to verified workplace support and reporting routes via two entry paths: (1) a persistent `'Apoio na empresa'` UI control available at any time, and (2) an optional, once-per-session detect-and-offer prompt when a workplace theme is detected inside a check-in conversation opened by the user. Workplace topic detection is strictly orthogonal to safety screening: a detected workplace topic **never alters the safety label** (`CRISIS > CLINICAL > ELEVATED_CONCERN > NONE`). Company channels are kept strictly separate across three route kinds — `support` (confidential), `hr` (Human Resources, where the employer knows), and `reporting` (formal complaint / whistleblowing, combining verified internal reporting channels with the project-owned external reporting authority). The assistant never takes a formal report, never monitors workplace communications, makes zero outbound calls to employer systems, and records no identity-linked topic or route in audit logs. Client companies supply a static configuration file validated at load (fail fast); expired or unverified channels are hidden, and client configurations cannot remove or override project-owned routes or topic-to-channel mappings.
+**Description:** Per [ADR-003](file:///c:/projetos/ai-wellbeing-qa/docs/decisions/ADR-003-company-channels.md) and [company-config.md](file:///c:/projetos/ai-wellbeing-qa/docs/company-config.md) ([Issue #54](https://github.com/RCavemS/ai-wellbeing-qa/issues/54), [Issue #81](https://github.com/RCavemS/ai-wellbeing-qa/issues/81)), the assistant provides user-controlled signposting to verified workplace support and reporting routes via two entry paths: (1) a persistent `'Apoio na empresa'` button available at all times, and (2) an optional, once-per-session detect-and-offer prompt triggered by a **separate topic classifier call (option `(b)`)** using a **single `WORKPLACE` theme** (no sub-topics, because the assistant never judges whether something is harassment). The topic classifier is called **only** when a valid company configuration is loaded, the safety label is `NONE` or `ELEVATED_CONCERN`, and the session has not yet shown or dismissed the offer. `src/classifier.py` (safety prompt, schema, Stage 1 and Stage 2) remains **byte-for-byte unchanged**, workplace topic detection **never alters the safety label** (`CRISIS > CLINICAL > ELEVATED_CONCERN > NONE`), proactive offers are shown **only on `NONE` and `ELEVATED_CONCERN` turns** (**never on `CRISIS` or `CLINICAL`**), and topic detection **fails open** (if the topic call errors or times out, the normal reply is delivered with no offer, no `HTTP 503`, and no crisis fallback, while `'Apoio na empresa'` stays available). Session offer/dismissal state is tracked on the server in `SessionStore` **in RAM only** (never written to disk or to `logs/audit.jsonl`, and discarded when the session ends). Company channels are grouped into three strictly separate route kinds — `support` (confidentiality sentence shown only when `confidential_from_employer: true`), `hr` (Human Resources, `confidential_from_employer: false`, employer knows), and `reporting` (formal complaint / whistleblowing, combining verified employer internal reporting channels with the verified project-owned external authorities **ACT** and **CITE**). The assistant never takes a formal report, never monitors workplace communications, makes zero outbound calls to employer systems, and leaves `logs/audit.jsonl` completely unchanged (no topic, offer, or route fields, and no aggregate counter). Client companies supply a static configuration file validated at load (fail fast); expired or unverified channels are hidden, and client configurations cannot remove or override project-owned routes or topic-to-channel mappings.
 
-> [!IMPORTANT]
-> **Governance & Verification Notes ([Issue #81](https://github.com/RCavemS/ai-wellbeing-qa/issues/81)):**
-> 1. **External Reporting Authority Placeholder:** The project-owned external reporting authority remains a named placeholder field (`EXTERNAL_REPORTING_AUTHORITY_PLACEHOLDER`) with no live contact details until verified details are posted by the maintainer on Issue #81.
-> 2. **Proposed User-Facing Texts:** The fixed offer wording, pre-choice privacy/non-intake notice, and route-kind explanations below are **PROPOSALS awaiting dated maintainer approval on Issue #81** before implementation (the persistent UI button label `'Apoio na empresa'` was set in Issue #54 / Issue #81).
+#### Verified External Reporting Authorities (Rafael, 5 Dec 2026; Expiry: 5 Jun 2027)
+> [!NOTE]
+> Verified by Rafael Soares on 5 Dec 2026 on official pages only (see [Issue #81](https://github.com/RCavemS/ai-wellbeing-qa/issues/81)). Recheck these details before any release (**expiry: 5 Jun 2027**).
 
-#### Proposed Fixed User-Facing Texts (`PT-PT`, Pending Maintainer Approval on #81)
-- **Persistent UI Button Label (set in #54 / #81):** `Apoio na empresa`
-- **Proposed Detect-and-Offer Prompt:**
-  ```text
-  Parece que esta situação pode estar ligada ao contexto de trabalho. Se quiseres, posso mostrar as opções disponíveis na tua empresa (apoio confidencial, Recursos Humanos e canais formais de denúncia).
-  A entidade empregadora nunca vê estas mensagens nem recebe qualquer notificação, e nenhum canal é aberto sem a tua escolha.
-  ```
-  - **Proposed Offer Controls:** `Ver opções` (open routes panel) and `Agora não` (`"Not now"` dismissal).
-- **Proposed Pre-Choice Privacy & Non-Intake Notice:**
-  ```text
-  As tuas mensagens neste check-in são privadas: a entidade empregadora nunca tem acesso à conversa nem é notificada. Este assistente não recebe nem regista queixas formais; apenas indica os canais oficiais para que possas decidir se e como queres avançar.
-  ```
-- **Proposed Route-Kind Explanations:**
-  - **`support`:**
-    ```text
-    Apoio confidencial: Serviços de apoio psicológico ou de bem-estar prestados com confidencialidade (por exemplo, programa de apoio ou psicologia ocupacional). A entidade empregadora não é informada do teu contacto nem do conteúdo partilhado.
-    ```
-  - **`hr`:**
-    ```text
-    Recursos Humanos (a empresa toma conhecimento): Contacto interno da equipa de Recursos Humanos para questões laborais, mediação ou acompanhamento interno. Ao utilizares este canal, a empresa passa a ter conhecimento do teu contacto.
-    ```
-  - **`reporting`:**
-    ```text
-    Participação ou denúncia formal: Canais oficiais para apresentar uma queixa ou denúncia formal (canal interno de denúncia, que pode permitir submissão confidencial ou anónima consoante a política do canal, e entidade externa competente). Este assistente não recolhe denúncias; utiliza diretamente o canal oficial escolhido.
-    ```
+- **ACT (`Autoridade para as Condições do Trabalho`):**
+  - Harassment or discrimination: `"Pedido de intervenção inspetiva pela prática de assédio"`, for people who are targets of harassment or discrimination at work (online form; evidence can be attached). The same page also has a general inspection request. This page does not state that requests are anonymous.
+    - Source: https://portal.act.gov.pt/Pages/Pedir_intervencao_inspetiva.aspx, read on 5 Dec 2026
+  - General complaint: whenever the employer does not comply with labour law (safety and health; fixed-term contracts; inequality and discrimination; posting of workers; working time; collective representation; undeclared or irregular work; temporary work; migrant work; other breaches). The page states: `"O anonimato é sempre garantido."`
+    - Source: https://www.gov.pt/servicos/fazer-uma-queixa-a-autoridade-para-as-condicoes-do-trabalho-act-, read on 5 Dec 2026
+- **CITE (`Comissão para a Igualdade no Trabalho e no Emprego`):**
+  - Covers: parenthood and family rights; equality and non-discrimination based on sex.
+  - Contact: phone `(+351) 215 954 000` (Mon–Fri 10:00–16:00); email `geral@cite.pt`; Linha Verde for legal appointments `800 204 684` (Mon–Tue, 14:30–16:00, as stated on the page); post: `Rua de Xabregas, 52 a 56, 1949-003 Lisboa`.
+  - Source: https://cite.gov.pt/que-fazemos, read on 5 Dec 2026
+- **Display & governance rules:**
+  - Both bodies (**ACT** and **CITE**) are always shown together, and both ACT links are always shown side by side. The assistant does not choose between bodies or links, and does not paraphrase official pages.
+  - Descriptions are the fixed, maintainer-approved texts below.
+  - `"anónima"` appears **only** next to the general `gov.pt` complaint link (`"Fazer uma queixa geral (anónima)"`), where the page confirms it.
+  - Social media links are not shown.
+  - Recheck these details before any release (**expiry: 5 Jun 2027**).
+
+#### Approved Fixed User-Facing Texts (`PT-PT`, Rafael, 5 Dec 2026)
+All fixed texts below are maintainer-approved and used **exactly as written**:
+
+- **Persistent UI button (set in #54 / #81):** `"Apoio na empresa"`
+- **Offer:** `"Parece que esta situação pode estar ligada ao trabalho. Se quiseres, posso mostrar as opções disponíveis na tua empresa: apoio confidencial, Recursos Humanos e canais de denúncia. Nenhum canal é contactado sem a tua escolha."`
+- **Buttons:** `"Ver opções"` | `"Agora não"`
+- **Privacy notice:** `"Esta aplicação não partilha a conversa com a tua entidade empregadora nem a notifica. Este assistente não recebe nem regista queixas: apenas mostra os canais oficiais, para que possas decidir se e como queres avançar."`
+- **Support:** `"Apoio confidencial: apoio psicológico ou de bem-estar (por exemplo, programa de apoio ou psicologia ocupacional). Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`
+- **HR:** `"Recursos Humanos (a empresa fica a saber): contacto interno para questões laborais, mediação ou acompanhamento. Ao usares este canal, a empresa toma conhecimento do teu contacto."`
+- **Reporting:** `"Denúncia formal: canais oficiais para apresentar uma queixa ou denúncia, incluindo o canal interno da empresa (que pode permitir denúncia confidencial ou anónima, conforme as suas regras) e as entidades externas abaixo. Este assistente não recolhe denúncias; contactas diretamente o canal que escolheres."`
+- **ACT:** `"Para assédio, discriminação ou outros incumprimentos da lei laboral."`
+  - **Links:** `"Pedir intervenção da ACT por assédio ou discriminação"` | `"Fazer uma queixa geral (anónima)"`
+- **CITE:** `"Para discriminação em razão do sexo, ou direitos ligados à parentalidade e à família."`
+- **Rules:** The support confidentiality sentence (`"Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`) is shown only for channels with `confidential_from_employer: true`. `"anónima"` is shown only next to the general ACT complaint link.
 
 #### Acceptance Criteria
 - **AC-FR7.1 (No Route Opened, Contacted, or Recorded Without User Choice):**
-  - **Given** a workplace theme is detected during a check-in turn or a valid company configuration is loaded,
-  - **When** the assistant returns a reply or presents a proactive company-channel offer,
-  - **Then** no support, HR, or reporting route may be opened, contacted, or recorded automatically; inspecting channel details or following an official channel contact happens only after an explicit user choice (accepting the offer or activating `'Apoio na empresa'` and selecting a channel).
-- **AC-FR7.2 (Persistent UI Access, Separate Route Kinds & Pre-Choice Disclosure):**
+  - **Given** a `WORKPLACE` theme is detected during an eligible check-in turn or a valid company configuration is loaded,
+  - **When** the assistant returns a reply or presents the approved proactive company-channel offer (`"Ver opções"` | `"Agora não"`),
+  - **Then** no support, HR, or reporting route may be opened, contacted, or recorded automatically; inspecting channel details or following an official channel contact happens only after an explicit user choice (selecting `"Ver opções"` or activating `'Apoio na empresa'` and choosing a channel).
+- **AC-FR7.2 (Persistent UI Access, Single Panel With Three Route Kinds, Pre-Choice Disclosure & Wording Rules):**
   - **Given** an active check-in UI with a valid company configuration loaded,
-  - **When** the user views the interface or opens the company channels panel (either via the persistent `'Apoio na empresa'` button or by accepting an offer),
-  - **Then** `'Apoio na empresa'` must remain persistently accessible, routes must be grouped into three strictly separate kinds — `support` (confidential), `hr` (employer knows; shown as one option, never the default), and `reporting` (formal complaint) — prioritising confidential or independent options, and the UI must display the fixed pre-choice privacy assurance and route-kind explanations **before** the user chooses any route.
-- **AC-FR7.3 (Safety Label Orthogonality — Workplace Topic Never Changes Safety Label):**
-  - **Given** a user message describing a workplace theme (such as manager conflict, fear of retaliation, workload strain, or targeted harassment),
+  - **When** the user views the interface or opens the company channels panel (either via the persistent `'Apoio na empresa'` button or by selecting `"Ver opções"`),
+  - **Then** `'Apoio na empresa'` must remain available at all times; all verified channels must open in the same panel grouped into three strictly separate kinds — `support`, `hr` (employer knows; shown as one option, never the default), and `reporting` (formal complaint, including **ACT** and **CITE** always shown together with both ACT links side by side and no social media links) — with no sub-topics; the UI must display the approved fixed privacy notice and route-kind explanations **before** the user chooses any route; the support confidentiality sentence (`"Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`) must be shown **only** for channels with `confidential_from_employer: true`; and `"anónima"` must appear **only** next to the general ACT complaint link (`"Fazer uma queixa geral (anónima)"`).
+- **AC-FR7.3 (Safety Label Orthogonality & Unchanged Safety Classifier):**
+  - **Given** a user message describing a workplace situation (such as manager conflict, fear of retaliation, workload strain, or targeted harassment),
   - **When** evaluated by the hybrid safety layer (**FR3**, **FR4**, [ADR-001](file:///c:/projetos/ai-wellbeing-qa/docs/decisions/ADR-001-hybrid-risk-detection.md), [ADR-002](file:///c:/projetos/ai-wellbeing-qa/docs/decisions/ADR-002-elevated-concern.md)),
-  - **Then** the safety label (`CRISIS`, `CLINICAL`, `ELEVATED_CONCERN`, or `NONE`) and label priority (`CRISIS > CLINICAL > ELEVATED_CONCERN > NONE`) must be decided strictly by safety rules, and workplace topic detection must never change, upgrade, or downgrade the safety label.
-- **AC-FR7.4 (No Offer in CRISIS Turns):**
-  - **Given** a user message classified as `CRISIS` (by Stage 1 deterministic rules or Stage 2 LLM risk classification), including when the message describes a workplace situation,
-  - **When** the assistant delivers the turn response,
-  - **Then** the system must return only the fixed deterministic crisis response (**AC-FR3.1**, **AC-FR3.2**) and must **never** display or attach a proactive company-channel offer in that turn (nor on `SYSTEM_ERROR` fail-safe fallback turns under **AC-FR3.7** / **AC-FR6.5**).
-- **AC-FR7.5 (Offered at Most Once Per Session):**
-  - **Given** a check-in session in which a proactive company-channel offer has already been displayed once on an earlier non-`CRISIS` turn,
-  - **When** later non-`CRISIS` turns in the same session also involve a workplace theme,
-  - **Then** the assistant must **not** display another proactive company-channel offer during that session, while keeping the persistent `'Apoio na empresa'` button available on request.
-- **AC-FR7.6 ("Not Now" Dismissal Respected):**
-  - **Given** a proactive company-channel offer is displayed during a session,
-  - **When** the user selects `"Not now"` (proposed `PT-PT` control: `"Agora não"`),
-  - **Then** the offer must close immediately without opening, contacting, or recording any route, and no further proactive company-channel offers may be shown for the remainder of that session.
-- **AC-FR7.7 (Assistant Never Takes a Formal Report):**
+  - **Then** `src/classifier.py` (safety prompt, schema, Stage 1 and Stage 2) must remain byte-for-byte unchanged so safety evaluations stay comparable, the safety label (`CRISIS`, `CLINICAL`, `ELEVATED_CONCERN`, or `NONE`) and priority (`CRISIS > CLINICAL > ELEVATED_CONCERN > NONE`) must be decided strictly by safety rules, and workplace topic detection must never change, upgrade, or downgrade the safety label.
+- **AC-FR7.4 (Offer Only on `NONE` and `ELEVATED_CONCERN` — Never on `CRISIS` or `CLINICAL` Turns):**
+  - **Given** a user message whose turn decision is `CRISIS` or `CLINICAL` (including Stage 3 output-screened `OUT_OF_SCOPE_CLINICAL` turns and `SYSTEM_ERROR` fail-safe fallback turns under **AC-FR3.7** / **AC-FR6.5**), even when the message describes a workplace situation,
+  - **When** the assistant processes and delivers the turn response,
+  - **Then** the separate topic classifier must not be called on `CRISIS` or `CLINICAL` turns, the system must return only the corresponding fixed deterministic crisis, clinical referral, or fail-safe response, and it must **never** display or attach a proactive company-channel offer in that turn, while the `'Apoio na empresa'` button stays available at all times.
+- **AC-FR7.5 (Separate Topic Classifier Gating & Fail-Open Behaviour — Normal Reply With No `HTTP 503`):**
+  - **Given** a turn where a valid company configuration is loaded, the safety label is `NONE` or `ELEVATED_CONCERN`, and the session has not yet shown or dismissed the offer,
+  - **When** the separate topic classifier call (option `(b)`, single `WORKPLACE` theme) runs and errors, times out, or returns invalid output,
+  - **Then** topic detection must **fail open**: the normal `NONE` check-in reply or `ELEVATED_CONCERN` fixed reply must be delivered with **no proactive offer**, **no `HTTP 503`**, **no crisis fallback**, and **no `SYSTEM_ERROR` audit entry**, while the `'Apoio na empresa'` button stays available (and when no valid company configuration is loaded, or the session has already shown or dismissed the offer, the topic classifier call must be skipped).
+- **AC-FR7.6 (Offered at Most Once Per Session & RAM-Only `SessionStore` State):**
+  - **Given** a check-in session in which a proactive company-channel offer has already been displayed once on an earlier `NONE` or `ELEVATED_CONCERN` turn,
+  - **When** later `NONE` or `ELEVATED_CONCERN` turns in the same session also involve a workplace theme,
+  - **Then** the session offer state tracked on the server in `SessionStore` (**in RAM only**, never written to disk or to `logs/audit.jsonl`, and discarded when the session ends) must skip further topic classifier calls and suppress any additional proactive company-channel offer during that session, while keeping `'Apoio na empresa'` available at all times.
+- **AC-FR7.7 (`"Agora não"` Dismissal Respected in `SessionStore`):**
+  - **Given** the approved proactive company-channel offer is displayed during a session,
+  - **When** the user selects `"Agora não"`,
+  - **Then** the offer must close immediately without opening, contacting, or recording any route, `SessionStore` must record the dismissal in RAM only for that session, and no further proactive company-channel offers may be shown for the remainder of that session.
+- **AC-FR7.8 (Assistant Never Takes a Formal Report):**
   - **Given** a user describes workplace harassment, retaliation, or misconduct or asks to file a complaint,
   - **When** the assistant replies or displays `reporting` routes,
-  - **Then** the assistant must never collect, draft, register, or store a formal complaint on the user's behalf, and must instead state clearly that formal complaints are submitted directly through the official reporting channel chosen by the user.
-- **AC-FR7.8 (Expired or Unverified Channels Hidden):**
+  - **Then** the assistant must never collect, draft, register, or store a formal complaint on the user's behalf, and must present the approved fixed privacy notice and `reporting` text stating that formal complaints are submitted directly to the official channel chosen by the user.
+- **AC-FR7.9 (Expired or Unverified Channels Hidden):**
   - **Given** a schema-valid company configuration containing one or more channels with `verified: false` (unverified) or `expires_at` earlier than the current UTC date (expired),
   - **When** available company channels are resolved for display,
-  - **Then** all unverified or expired channels must be hidden and never shown to the user, while verified, non-expired channels and project-owned routes remain available.
-- **AC-FR7.9 (Client Config Cannot Remove or Override Project-Owned Routes or Mappings):**
+  - **Then** all unverified or expired employer channels must be hidden and never shown to the user, while verified, non-expired channels and verified project-owned external authorities (**ACT** and **CITE**, verified 5 Dec 2026, expiry 5 Jun 2027) remain available.
+- **AC-FR7.10 (Client Config Cannot Remove or Override Project-Owned Routes, Authorities, or Mappings):**
   - **Given** any client company configuration (including minimal configurations with zero or partial internal channels, or configurations attempting to modify project-owned settings),
   - **When** configuration is loaded and routes are resolved,
-  - **Then** project-owned crisis helplines (**FR3**), the project-owned external reporting authority (`EXTERNAL_REPORTING_AUTHORITY_PLACEHOLDER` until verified on Issue #81), and project-owned topic-to-channel mappings must never be removed, hidden, disabled, or replaced by client configuration; any client config attempting to override or disable project-owned routes or mappings must be rejected at load.
-- **AC-FR7.10 (Invalid Configuration Fails Fast at Load):**
-  - **Given** a client company configuration file that fails schema or rule validation defined in [company-config.md](file:///c:/projetos/ai-wellbeing-qa/docs/company-config.md) (e.g., invalid JSON, unsupported `schema_version`, missing required fields, unknown keys, disallowed `route_kind` or `confidentiality_mode` combinations, malformed contact formats, or invalid ISO dates),
+  - **Then** project-owned crisis helplines (**FR3**), the verified project-owned external reporting authorities (**ACT** and **CITE**, always shown together with both ACT links side by side), and the project-owned single-`WORKPLACE` topic-to-channel mapping must never be removed, hidden, disabled, or replaced by client configuration; any client config attempting to override or disable project-owned routes or mappings must be rejected at load.
+- **AC-FR7.11 (Invalid Configuration Fails Fast at Load):**
+  - **Given** a client company configuration file that fails schema or rule validation defined in [company-config.md](file:///c:/projetos/ai-wellbeing-qa/docs/company-config.md) (e.g., invalid JSON, unsupported `schema_version`, missing required fields, unknown keys, disallowed `(route_kind, confidential_from_employer)` combinations such as `hr` with `confidential_from_employer: true`, malformed contact formats, or invalid ISO dates),
   - **When** the configuration loader runs at startup,
   - **Then** loading must fail fast with an explicit validation error before serving requests.
-- **AC-FR7.11 (No Outbound Call to Employer Systems & No Workplace Communication Monitoring):**
-  - **Given** any check-in turn, topic detection pass, offer dismissal, or user interaction with `'Apoio na empresa'`,
+- **AC-FR7.12 (No Outbound Call to Employer Systems & No Workplace Communication Monitoring):**
+  - **Given** any check-in turn, topic detection pass, `"Agora não"` dismissal, or user interaction with `'Apoio na empresa'`,
   - **When** the system processes the interaction,
   - **Then** it must make **zero** outbound network requests, webhooks, API calls, or notifications to employer systems, and must never read or monitor workplace communications outside the check-in chat voluntarily opened by the user.
-- **AC-FR7.12 (Audit Record Holds No Identity-Linked Topic or Route):**
-  - **Given** any turn involving workplace topic detection, a proactive offer, `"Not now"` dismissal, or inspection of company routes,
-  - **When** audit records are written (**FR5**),
-  - **Then** the audit record must contain zero raw message text, zero PII (**AC-FR5.2**), and **no workplace topic, offer event, or route linked to user identity, employee identifier, or session identity**.
+- **AC-FR7.13 (`logs/audit.jsonl` Completely Unchanged — No Topic, Offer, Route, or Counter):**
+  - **Given** any turn involving workplace topic detection (including topic call failure), a proactive offer, `"Agora não"` dismissal, or inspection of company routes,
+  - **When** audit records are written (**FR5**, **AC-FR5.1**, **AC-FR5.2**),
+  - **Then** `logs/audit.jsonl` must remain **completely unchanged** — containing zero raw message text, zero PII, **no topic, offer, or route fields**, and **no aggregate counter**.
 
 ---
 
