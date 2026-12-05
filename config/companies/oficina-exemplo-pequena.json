@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "company_id": "oficina-exemplo-pequena",
+  "company_name": "Oficina Exemplo Pequena, Lda.",
+  "languages": ["pt-PT"],
+  "channels": [
+    {
+      "channel_id": "rh-administracao-pessoal",
+      "route_kind": "hr",
+      "confidential_from_employer": false,
+      "name": {
+        "pt-PT": "Gestão de Pessoal / Recursos Humanos"
+      },
+      "service_summary": {
+        "pt-PT": "Contacto interno de Recursos Humanos da empresa para questões laborais."
+      },
+      "contacts": {
+        "url": null,
+        "phone": "000 000 000",
+        "email": "rh-oficina-pequena@example.com"
+      },
+      "availability": {
+        "pt-PT": "Dias úteis, 09h00 às 17h00"
+      },
+      "verified": true,
+      "verified_by": "Rafael Soares (RCavemS)",
+      "verified_at": "2026-12-01",
+      "expires_at": "2027-06-01"
+    }
+  ]
+}

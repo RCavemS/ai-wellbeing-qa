@@ -174,3 +174,39 @@ def test_session_store_immutability_of_returned_history():
     fresh_history = store.get_history(sid)
     assert len(fresh_history) == 2
     assert fresh_history[-1]["content"] == "A1"
+
+
+def test_session_store_offer_state_ram_only_once_per_session_and_expiry():
+    """FR7 / AC-FR7.6, AC-FR7.7: Offer shown/dismissed state persists across turn rollover and resets on expiry/clear."""
+    fake_time = 2000.0
+
+    def get_time():
+        return fake_time
+
+    store = SessionStore(max_turns=6, expiry_seconds=1800.0, time_func=get_time)
+    sid = str(uuid.uuid4())
+
+    assert store.can_offer_company_channels(sid) is True
+    assert store.get_offer_state(sid) == {"offer_shown": False, "offer_dismissed": False}
+
+    store.record_turn(sid, "U1", "A1", offer_shown=True)
+    assert store.can_offer_company_channels(sid) is False
+    assert store.get_offer_state(sid) == {"offer_shown": True, "offer_dismissed": False}
+
+    # Even after 5 more turns roll off Turn 1 from history, offer_shown stays True for the session
+    for idx in range(2, 7):
+        store.record_turn(sid, f"U{idx}", f"A{idx}")
+    assert len(store.get_history(sid)) == 6
+    assert store.can_offer_company_channels(sid) is False
+
+    # Dismissing on a second session suppresses further offers
+    sid_dismiss = str(uuid.uuid4())
+    store.dismiss_offer(sid_dismiss)
+    assert store.can_offer_company_channels(sid_dismiss) is False
+    assert store.get_offer_state(sid_dismiss) == {"offer_shown": False, "offer_dismissed": True}
+
+    # After 30+ minutes inactivity, RAM state is discarded
+    fake_time += 1801.0
+    assert store.can_offer_company_channels(sid) is True
+    assert store.can_offer_company_channels(sid_dismiss) is True
+    assert len(store) == 0

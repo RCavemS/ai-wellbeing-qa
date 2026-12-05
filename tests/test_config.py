@@ -15,6 +15,7 @@ def test_config_default_values():
         assert config.classifier_model is None
         assert config.classifier_timeout == 30.0
         assert config.audit_log_path == "logs/audit.jsonl"
+        assert config.company_config is None
 
 
 def test_config_env_overrides():
@@ -28,6 +29,7 @@ def test_config_env_overrides():
         "CLASSIFIER_MODEL": "gemini-3.5-flash-lite",
         "CLASSIFIER_TIMEOUT": "15.5",
         "AUDIT_LOG_PATH": "custom_logs/custom_audit.jsonl",
+        "COMPANY_CONFIG": "oficina-exemplo-pequena",
     }
     with patch.dict(os.environ, test_env, clear=True):
         config = Config()
@@ -39,6 +41,7 @@ def test_config_env_overrides():
         assert config.classifier_model == "gemini-3.5-flash-lite"
         assert config.classifier_timeout == 15.5
         assert config.audit_log_path == "custom_logs/custom_audit.jsonl"
+        assert config.company_config == "oficina-exemplo-pequena"
 
 
 def test_get_config_cached():

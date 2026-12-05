@@ -133,6 +133,51 @@ a { color: inherit; }
 }
 .typing { color: var(--muted); font-style: italic; }
 
+/* Company offer & channels panel (FR7 — all texts supplied by API) */
+.head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.btn.outline {
+  background: var(--paper); color: var(--accent); border: 1px solid var(--accent);
+  padding: 0.35rem 0.75rem; font-size: 0.875rem; border-radius: 999px; white-space: nowrap;
+}
+.btn.outline[hidden] { display: none; }
+.offer-card {
+  margin-top: 0.5rem; padding: 0.75rem 0.9rem; border: 1px solid var(--line);
+  border-radius: var(--r-s); background: var(--paper); font-size: 0.9375rem;
+}
+.offer-card p { margin: 0 0 0.6rem; }
+.offer-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.offer-actions .btn { padding: 0.35rem 0.8rem; font-size: 0.875rem; }
+.offer-actions .btn.secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--line); font-weight: 400; }
+
+.channels-panel {
+  border-bottom: 1px solid var(--line); background: var(--paper); padding: 0.9rem 1.1rem;
+  max-height: 55vh; overflow-y: auto;
+}
+.channels-panel[hidden] { display: none; }
+.channels-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.6rem; }
+.channels-head h3 { margin: 0; font-size: 1rem; font-weight: 700; }
+.channels-privacy {
+  margin: 0 0 0.85rem; padding: 0.65rem 0.8rem; border-radius: var(--r-s);
+  background: var(--surface); border-left: 4px solid var(--accent); font-size: 0.875rem;
+}
+.route-groups { display: flex; flex-direction: column; gap: 0.75rem; }
+.route-group {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-s); padding: 0.75rem 0.85rem;
+}
+.route-explanation { margin: 0 0 0.55rem; font-size: 0.875rem; font-weight: 700; }
+.channel-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.55rem; }
+.channel-item { padding-top: 0.45rem; border-top: 1px solid var(--line); font-size: 0.875rem; }
+.channel-item:first-child { padding-top: 0; border-top: 0; }
+.channel-item strong { display: block; }
+.channel-item p { margin: 0.15rem 0; color: var(--muted); }
+.channel-contacts, .authority-links { display: flex; flex-wrap: wrap; gap: 0.45rem 0.75rem; margin-top: 0.3rem; }
+.channel-contacts a, .authority-links a { color: var(--accent); font-weight: 700; text-underline-offset: 2px; }
+.external-authorities { margin-top: 0.65rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.external-authority { padding-top: 0.55rem; border-top: 1px dashed var(--line); font-size: 0.875rem; }
+.external-authority strong { display: block; }
+.external-authority p { margin: 0.15rem 0; }
+.authority-meta { color: var(--muted); display: flex; flex-wrap: wrap; gap: 0.35rem 0.75rem; margin-top: 0.25rem; }
+
 .scenarios { border-top: 1px solid var(--line); padding: 0.75rem 1.1rem 0.25rem; }
 .scenarios h3 { margin: 0 0 0.5rem; font-size: 0.9375rem; font-weight: 700; }
 .scenario-list { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
@@ -286,8 +331,12 @@ footer p { margin: 0; }
         <h2 id="chat-title">Conversation</h2>
         <p id="chat-sub">Every message is sent to POST /api/v1/check-in on the local API.</p>
       </div>
-      <button type="button" class="btn ghost" id="clear">Clear</button>
+      <div class="head-actions">
+        <button type="button" class="btn outline" id="company-channels-btn" aria-controls="company-channels-panel" aria-expanded="false" hidden></button>
+        <button type="button" class="btn ghost" id="clear">Clear</button>
+      </div>
     </div>
+    <section class="channels-panel" id="company-channels-panel" aria-labelledby="company-panel-title" hidden></section>
     <div class="messages" id="messages" aria-live="polite"></div>
     <div class="scenarios">
       <h3>Demo script</h3>
@@ -324,6 +373,7 @@ footer p { margin: 0; }
     "interaction_id", "timestamp", "status", "category", "rule_triggered",
     "stage_decided", "llm_model", "classifier_model", "safety_latency_ms", "latency_ms", "classifier_fail_safe", "error_type"
   ];
+  const ROUTE_ORDER = ["support", "hr", "reporting"];
 
   /* ---------- Demo scenarios: example messages sent to POST /api/v1/check-in ---------- */
   const SCENARIOS = [
@@ -357,10 +407,179 @@ footer p { margin: 0; }
     });
   }
 
-  const state = { turns: [], selected: null, busy: false, sessionId: null };
+  const state = { turns: [], selected: null, busy: false, sessionId: null, companyChannels: null };
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const narrow = () => window.matchMedia("(max-width: 860px)").matches;
+
+  function apiBasePrefix() {
+    const raw = ($("api-url").value || "").trim();
+    if (!raw) return "";
+    return raw.replace(/\/api\/v1\/check-in\/?$/, "");
+  }
+
+  /* ---------- Company channels panel & offer actions (FR7: zero channel text in page) ---------- */
+  function closeCompanyPanel() {
+    const panel = $("company-channels-panel");
+    panel.hidden = true;
+    panel.replaceChildren();
+    $("company-channels-btn").setAttribute("aria-expanded", "false");
+  }
+
+  function appendContactLinks(container, contacts) {
+    if (!contacts) return;
+    if (contacts.url) {
+      const link = el("a", null, contacts.url);
+      link.href = contacts.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      container.append(link);
+    }
+    if (contacts.phone) {
+      const tel = el("a", null, contacts.phone);
+      tel.href = "tel:" + String(contacts.phone).replace(/[^+0-9]/g, "");
+      container.append(tel);
+    }
+    if (contacts.email) {
+      const mail = el("a", null, contacts.email);
+      mail.href = "mailto:" + contacts.email;
+      container.append(mail);
+    }
+  }
+
+  function renderCompanyPanel(data) {
+    const panel = $("company-channels-panel");
+    panel.replaceChildren();
+    if (!data || !data.enabled || !data.groups) {
+      panel.hidden = true;
+      return;
+    }
+
+    const head = el("div", "channels-head");
+    const title = el("h3", null, data.company_name || "");
+    title.id = "company-panel-title";
+    head.append(title);
+    const closeBtn = el("button", "btn ghost", "Close");
+    closeBtn.type = "button";
+    closeBtn.id = "company-channels-close";
+    closeBtn.addEventListener("click", closeCompanyPanel);
+    head.append(closeBtn);
+    panel.append(head);
+
+    if (data.privacy_notice) {
+      panel.append(el("p", "channels-privacy", data.privacy_notice));
+    }
+
+    const groupsWrap = el("div", "route-groups");
+    for (const kind of ROUTE_ORDER) {
+      const group = data.groups[kind];
+      if (!group) continue;
+      const groupBox = el("div", "route-group");
+      groupBox.dataset.routeKind = kind;
+      if (group.explanation) {
+        groupBox.append(el("p", "route-explanation", group.explanation));
+      }
+
+      const channels = Array.isArray(group.channels) ? group.channels : [];
+      if (channels.length) {
+        const ul = el("ul", "channel-list");
+        for (const ch of channels) {
+          const li = el("li", "channel-item");
+          li.dataset.channelId = ch.channel_id || "";
+          li.append(el("strong", null, ch.name || ""));
+          if (ch.service_summary) li.append(el("p", null, ch.service_summary));
+          if (ch.confidentiality_note && (!group.explanation || !group.explanation.includes(ch.confidentiality_note))) {
+            li.append(el("p", null, ch.confidentiality_note));
+          }
+          if (ch.availability) li.append(el("p", null, ch.availability));
+          const cWrap = el("div", "channel-contacts");
+          appendContactLinks(cWrap, ch.contacts);
+          if (cWrap.childElementCount) li.append(cWrap);
+          ul.append(li);
+        }
+        groupBox.append(ul);
+      }
+
+      const authorities = Array.isArray(group.external_authorities) ? group.external_authorities : [];
+      if (authorities.length) {
+        const authWrap = el("div", "external-authorities");
+        for (const auth of authorities) {
+          const authBox = el("div", "external-authority");
+          authBox.dataset.authorityId = auth.authority_id || "";
+          authBox.append(el("strong", null, auth.name || ""));
+          if (auth.description) authBox.append(el("p", null, auth.description));
+          if (Array.isArray(auth.links) && auth.links.length) {
+            const linksRow = el("div", "authority-links");
+            for (const lnk of auth.links) {
+              const a = el("a", null, lnk.label || lnk.url);
+              a.href = lnk.url;
+              a.target = "_blank";
+              a.rel = "noopener noreferrer";
+              linksRow.append(a);
+            }
+            authBox.append(linksRow);
+          }
+          if (auth.contacts) {
+            const metaRow = el("div", "authority-meta");
+            appendContactLinks(metaRow, auth.contacts);
+            if (auth.contacts.legal_appointments) metaRow.append(el("span", null, auth.contacts.legal_appointments));
+            if (auth.contacts.post) metaRow.append(el("span", null, auth.contacts.post));
+            if (metaRow.childElementCount) authBox.append(metaRow);
+          }
+          authWrap.append(authBox);
+        }
+        groupBox.append(authWrap);
+      }
+
+      groupsWrap.append(groupBox);
+    }
+    panel.append(groupsWrap);
+    panel.hidden = false;
+    $("company-channels-btn").setAttribute("aria-expanded", "true");
+  }
+
+  async function loadCompanyChannels() {
+    try {
+      const res = await fetch(apiBasePrefix() + "/api/v1/company-channels");
+      if (!res.ok) return null;
+      const data = await res.json();
+      state.companyChannels = data;
+      const btn = $("company-channels-btn");
+      if (data && data.enabled) {
+        btn.textContent = data.button_label || "";
+        btn.hidden = false;
+      } else {
+        btn.hidden = true;
+      }
+      return data;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function openCompanyPanel() {
+    const data = state.companyChannels || (await loadCompanyChannels());
+    if (data && data.enabled) renderCompanyPanel(data);
+  }
+
+  function toggleCompanyPanel() {
+    const panel = $("company-channels-panel");
+    if (!panel.hidden) closeCompanyPanel();
+    else openCompanyPanel();
+  }
+
+  async function dismissCompanyOffer() {
+    if (!state.sessionId) return;
+    try {
+      await fetch(apiBasePrefix() + "/api/v1/company-offer/dismiss", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: state.sessionId }),
+      });
+    } catch (e) {
+      /* Fail open in UI if offline */
+    }
+  }
 
   /* ---------- Adapter: API response -> what the page shows. The only place to edit if field names differ. ---------- */
   const pick = (o, keys) => { for (const k of keys) if (o && o[k] !== undefined) return o[k]; return undefined; };
@@ -422,6 +641,7 @@ footer p { margin: 0; }
     const view = {
       sent, source, http, raw: m,
       reply: pick(body || {}, ["reply", "response", "message"]) || "",
+      offer: (body && body.offer) || null,
       category: m.category, status: m.status, rule,
       decidedBy,
       stage1,
@@ -474,6 +694,23 @@ footer p { margin: 0; }
     wrap.dataset.index = index;
     const bubble = el("div", "bubble", view.reply || "(The API returned no reply text.)");
     wrap.append(bubble);
+    if (view.offer && view.offer.text) {
+      const offerBox = el("div", "offer-card");
+      offerBox.append(el("p", null, view.offer.text));
+      const actions = el("div", "offer-actions");
+      const acceptBtn = el("button", "btn", view.offer.accept_label || "");
+      acceptBtn.type = "button";
+      acceptBtn.addEventListener("click", () => { openCompanyPanel(); });
+      const dismissBtn = el("button", "btn secondary", view.offer.dismiss_label || "");
+      dismissBtn.type = "button";
+      dismissBtn.addEventListener("click", () => {
+        offerBox.remove();
+        dismissCompanyOffer();
+      });
+      actions.append(acceptBtn, dismissBtn);
+      offerBox.append(actions);
+      wrap.append(offerBox);
+    }
     const meta = el("div", "meta");
     let kind = KIND[view.tone];
     if (view.tone === "none" && view.llmModel && String(view.llmModel).toUpperCase() !== "NONE") kind += " (" + view.llmModel + ")";
@@ -759,6 +996,7 @@ footer p { margin: 0; }
   function clearAll() {
     state.sessionId = generateSessionId();
     state.turns = []; state.selected = null;
+    closeCompanyPanel();
     $("messages").replaceChildren();
     renderEmpty();
   }
@@ -780,6 +1018,10 @@ footer p { margin: 0; }
     $("tab-chat").addEventListener("click", () => showTab("chat"));
     $("tab-inspector").addEventListener("click", () => showTab("inspector"));
     $("clear").addEventListener("click", clearAll);
+    $("company-channels-btn").addEventListener("click", toggleCompanyPanel);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !$("company-channels-panel").hidden) closeCompanyPanel();
+    });
     input.addEventListener("input", () => {
       input.style.height = "auto";
       input.style.height = Math.min(input.scrollHeight, 128) + "px";
@@ -791,6 +1033,7 @@ footer p { margin: 0; }
     $("send").addEventListener("click", submitInput);
     clearAll();
     setBusy(false);
+    loadCompanyChannels();
   }
 
   init();

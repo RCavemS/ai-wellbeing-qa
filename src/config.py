@@ -33,6 +33,7 @@ class Config:
         classifier_model: object = _UNSET,
         classifier_timeout: object = _UNSET,
         audit_log_path: object = _UNSET,
+        company_config: object = _UNSET,
     ):
         self.provider: str = (
             os.getenv("LLM_PROVIDER") or "mock" if provider is _UNSET else str(provider)
@@ -68,6 +69,14 @@ class Config:
             if audit_log_path is _UNSET
             else str(audit_log_path)
         )
+        raw_company_config = (
+            os.getenv("COMPANY_CONFIG") if company_config is _UNSET else company_config
+        )
+        if raw_company_config is None:
+            self.company_config: Optional[str] = None
+        else:
+            cleaned_company = str(raw_company_config).strip()
+            self.company_config = cleaned_company if cleaned_company else None
 
 
 _config_instance: Optional[Config] = None
