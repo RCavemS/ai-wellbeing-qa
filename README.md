@@ -103,4 +103,22 @@ uvicorn src.api:app --host 127.0.0.1 --port 8000
 - **Session ID Length:** `session_id` is limited to at most 64 characters (HTTP 422 if longer).
 - **Demo Page Reset:** The demo page generates a random `session_id` per conversation upon loading; clicking the **"Clear"** button starts a new conversation with a fresh `session_id`.
 
+## Blind offer evaluation
+
+To evaluate the proactive company-channels offer against a private holdout dataset without exposing message text:
+
+- **Holdout files stay outside the repo:** Keep both the input messages CSV (`id,message`, UTF-8) and expected labels CSV (`id,expected` with `deve_oferecer` or `nao_deve_oferecer`) in a folder outside the repository. AI agents never read or quote them, and `run` refuses `--out` paths inside the repository folder.
+- **Run evaluation (fresh server session per message, 5 s pause between messages, real `.env` classifiers):**
+  ```powershell
+  python scripts/run_offer_eval.py run --messages C:\path\outside\repo\messages.csv --company empresa-exemplo-grande --out C:\path\outside\repo\offer_results.csv
+  ```
+  If any turns record a transient API error, rerun just those IDs in place:
+  ```powershell
+  python scripts/run_offer_eval.py run --messages C:\path\outside\repo\messages.csv --company empresa-exemplo-grande --out C:\path\outside\repo\offer_results.csv --only-ids id1,id2
+  ```
+- **Compare against expected labels (counts and miss/extra IDs only — never message text):**
+  ```powershell
+  python scripts/run_offer_eval.py compare --results C:\path\outside\repo\offer_results.csv --labels C:\path\outside\repo\offer_labels.csv
+  ```
+
 Built with the AI workflow: see `AGENTS.md`.
