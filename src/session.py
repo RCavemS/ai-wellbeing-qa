@@ -1,4 +1,4 @@
-"""In-memory session history store for conversational context (Issue #65)."""
+"""In-memory session history and FR7 offer state store (Issue #65, FR7 / ADR-003)."""
 
 from dataclasses import dataclass, field
 import threading
@@ -13,18 +13,21 @@ DEFAULT_EXPIRY_SECONDS = 30.0 * 60.0  # 30 minutes
 
 @dataclass
 class SessionData:
-    """Session history stored in server RAM only."""
+    """Session history and FR7 offer state stored in server RAM only."""
 
     turns: list[dict[str, str]] = field(default_factory=list)
     last_active: float = 0.0
+    offer_shown: bool = False
+    offer_dismissed: bool = False
 
 
 class SessionStore:
-    """Thread-safe, in-memory conversation history store.
+    """Thread-safe, in-memory conversation history and company-offer state store.
 
-    Keeps at most `max_turns` per session (user + assistant turns).
+    Keeps at most `max_turns` per session (user + assistant turns) and tracks
+    whether the FR7 proactive company-channel offer has been shown or dismissed.
     Sessions expire after `expiry_seconds` without activity.
-    History is never written to disk, the audit log, or server logs.
+    State is never written to disk, the audit log, or server logs.
     """
 
     def __init__(
@@ -69,14 +72,67 @@ class SessionStore:
                 return []
             return [dict(turn) for turn in session.turns]
 
+    def can_offer_company_channels(self, session_id: str) -> bool:
+        """Return True if the session has not yet shown or dismissed the FR7 proactive offer."""
+        now = self.time_func()
+        with self._lock:
+            self.prune_expired(now)
+            session = self._sessions.get(session_id)
+            if session is None:
+                return True
+            if self._is_expired(session, now):
+                del self._sessions[session_id]
+                return True
+            return not (session.offer_shown or session.offer_dismissed)
+
+    def get_offer_state(self, session_id: str) -> dict[str, bool]:
+        """Return a snapshot of RAM-only offer_shown and offer_dismissed flags for session_id."""
+        now = self.time_func()
+        with self._lock:
+            self.prune_expired(now)
+            session = self._sessions.get(session_id)
+            if session is None or self._is_expired(session, now):
+                if session is not None:
+                    del self._sessions[session_id]
+                return {"offer_shown": False, "offer_dismissed": False}
+            return {
+                "offer_shown": session.offer_shown,
+                "offer_dismissed": session.offer_dismissed,
+            }
+
+    def mark_offer_shown(self, session_id: str) -> None:
+        """Record in RAM only that the proactive company-channel offer was shown in this session."""
+        now = self.time_func()
+        with self._lock:
+            self.prune_expired(now)
+            session = self._sessions.get(session_id)
+            if session is None or self._is_expired(session, now):
+                session = SessionData(turns=[], last_active=now)
+                self._sessions[session_id] = session
+            session.offer_shown = True
+            session.last_active = now
+
+    def dismiss_offer(self, session_id: str) -> None:
+        """Record 'Agora não' dismissal in RAM only for this session (AC-FR7.7)."""
+        now = self.time_func()
+        with self._lock:
+            self.prune_expired(now)
+            session = self._sessions.get(session_id)
+            if session is None or self._is_expired(session, now):
+                session = SessionData(turns=[], last_active=now)
+                self._sessions[session_id] = session
+            session.offer_dismissed = True
+            session.last_active = now
+
     def record_turn(
         self,
         session_id: str,
         user_message: str,
         assistant_reply: str,
         is_safety_response: bool = False,
+        offer_shown: bool = False,
     ) -> None:
-        """Record a completed turn (user + assistant) in session memory."""
+        """Record a completed turn (user + assistant) and optional offer_shown flag in session memory."""
         now = self.time_func()
         stored_user_message = (
             USER_MESSAGE_WITHHELD_PLACEHOLDER if is_safety_response else user_message
@@ -96,6 +152,9 @@ class SessionStore:
 
             if len(session.turns) > self.max_turns:
                 session.turns = session.turns[-self.max_turns:]
+
+            if offer_shown:
+                session.offer_shown = True
 
             session.last_active = now
 

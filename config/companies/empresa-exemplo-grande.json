@@ -1,0 +1,164 @@
+{
+  "schema_version": "1.0",
+  "company_id": "empresa-exemplo-grande",
+  "company_name": "Empresa Exemplo Grande, S.A.",
+  "languages": ["pt-PT", "en"],
+  "channels": [
+    {
+      "channel_id": "eap-apoio-externo",
+      "route_kind": "support",
+      "confidential_from_employer": true,
+      "name": {
+        "pt-PT": "Programa de Apoio Confidencial (Externo)",
+        "en": "Confidential Employee Assistance Programme (External)"
+      },
+      "service_summary": {
+        "pt-PT": "Apoio psicológico breve e confidencial prestado por entidade externa independente.",
+        "en": "Brief confidential psychological support provided by an independent external provider."
+      },
+      "contacts": {
+        "url": "https://example.com/empresa-grande/apoio-confidencial",
+        "phone": "+351 000 000 000",
+        "email": null
+      },
+      "availability": {
+        "pt-PT": "24/7",
+        "en": "24/7"
+      },
+      "verified": true,
+      "verified_by": "Rafael Soares (RCavemS)",
+      "verified_at": "2026-12-01",
+      "expires_at": "2027-06-01"
+    },
+    {
+      "channel_id": "psicologia-ocupacional",
+      "route_kind": "support",
+      "confidential_from_employer": true,
+      "name": {
+        "pt-PT": "Psicologia de Saúde Ocupacional",
+        "en": "Occupational Health Psychology"
+      },
+      "service_summary": {
+        "pt-PT": "Atendimento confidencial de psicologia ocupacional sujeito a sigilo profissional.",
+        "en": "Confidential occupational psychology consultations bound by professional secrecy."
+      },
+      "contacts": {
+        "url": null,
+        "phone": null,
+        "email": "psicologia-ocupacional@example.com"
+      },
+      "availability": {
+        "pt-PT": "Dias úteis, 09h00 às 17h30",
+        "en": "Weekdays, 09:00 to 17:30"
+      },
+      "verified": true,
+      "verified_by": "Rafael Soares (RCavemS)",
+      "verified_at": "2026-12-01",
+      "expires_at": "2027-06-01"
+    },
+    {
+      "channel_id": "linha-apoio-antiga",
+      "route_kind": "support",
+      "confidential_from_employer": true,
+      "name": {
+        "pt-PT": "Linha Externa Antiga",
+        "en": "Legacy External Helpline"
+      },
+      "service_summary": {
+        "pt-PT": "Contrato anterior expirado; deve permanecer oculto em execução.",
+        "en": "Expired prior contract; must remain hidden at runtime."
+      },
+      "contacts": {
+        "url": null,
+        "phone": "000 000 000",
+        "email": null
+      },
+      "availability": {
+        "pt-PT": "Dias úteis, 09h00 às 18h00",
+        "en": "Weekdays, 09:00 to 18:00"
+      },
+      "verified": true,
+      "verified_by": "Rafael Soares (RCavemS)",
+      "verified_at": "2026-01-10",
+      "expires_at": "2026-06-30"
+    },
+    {
+      "channel_id": "rh-pessoas-cultura",
+      "route_kind": "hr",
+      "confidential_from_employer": false,
+      "name": {
+        "pt-PT": "Equipa de Pessoas e Recursos Humanos",
+        "en": "People and Human Resources Team"
+      },
+      "service_summary": {
+        "pt-PT": "Contacto interno da empresa para gestão laboral e acompanhamento de equipas.",
+        "en": "Internal employer contact for workplace management and people support."
+      },
+      "contacts": {
+        "url": "https://example.com/empresa-grande/recursos-humanos",
+        "phone": "+351 000 000 000",
+        "email": "rh-empresa-grande@example.com"
+      },
+      "availability": {
+        "pt-PT": "Dias úteis, 09h00 às 18h00",
+        "en": "Weekdays, 09:00 to 18:00"
+      },
+      "verified": true,
+      "verified_by": "Rafael Soares (RCavemS)",
+      "verified_at": "2026-12-01",
+      "expires_at": "2027-06-01"
+    },
+    {
+      "channel_id": "rh-novo-balcao",
+      "route_kind": "hr",
+      "confidential_from_employer": false,
+      "name": {
+        "pt-PT": "Novo Balcão RH (Pendente)",
+        "en": "New HR Desk (Pending)"
+      },
+      "service_summary": {
+        "pt-PT": "Canal ainda não verificado; oculto até verificação.",
+        "en": "Unverified channel; hidden until verified."
+      },
+      "contacts": {
+        "url": null,
+        "phone": null,
+        "email": "rh-pendente@example.com"
+      },
+      "availability": {
+        "pt-PT": "Dias úteis, 10h00 às 16h00",
+        "en": "Weekdays, 10:00 to 16:00"
+      },
+      "verified": false,
+      "verified_by": null,
+      "verified_at": null,
+      "expires_at": "2027-06-01"
+    },
+    {
+      "channel_id": "canal-denuncia-interno",
+      "route_kind": "reporting",
+      "confidential_from_employer": true,
+      "name": {
+        "pt-PT": "Canal Interno de Denúncia",
+        "en": "Internal Whistleblowing Channel"
+      },
+      "service_summary": {
+        "pt-PT": "Plataforma formal para participações confidenciais ou anónimas de assédio ou infrações.",
+        "en": "Formal platform for confidential or anonymous reports of harassment or misconduct."
+      },
+      "contacts": {
+        "url": "https://example.com/empresa-grande/canal-denuncia",
+        "phone": null,
+        "email": null
+      },
+      "availability": {
+        "pt-PT": "Submissão online 24/7",
+        "en": "24/7 online submission"
+      },
+      "verified": true,
+      "verified_by": "Rafael Soares (RCavemS)",
+      "verified_at": "2026-12-01",
+      "expires_at": "2027-06-01"
+    }
+  ]
+}
