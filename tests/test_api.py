@@ -524,7 +524,38 @@ def test_get_root_returns_demo_page():
 
 
 def test_static_index_html_contains_no_helplines_or_fixed_safety_texts():
-    """10. static/index.html contains no helpline numbers and none of the fixed texts from src/safety.py."""
+    """10. static/index.html contains no helpline numbers, fixed safety texts, or FR7 channel texts."""
+    from src.company_config import (
+        ACT_DESCRIPTION_TEXT,
+        ACT_GENERAL_LINK_LABEL,
+        ACT_GENERAL_LINK_URL,
+        ACT_HARASSMENT_LINK_LABEL,
+        ACT_HARASSMENT_LINK_URL,
+        ACT_NAME,
+        CITE_DESCRIPTION_TEXT,
+        CITE_EMAIL,
+        CITE_LEGAL_APPOINTMENTS_HOURS,
+        CITE_LEGAL_APPOINTMENTS_LABEL,
+        CITE_LEGAL_APPOINTMENTS_LINE,
+        CITE_NAME,
+        CITE_PHONE,
+        CITE_PHONE_HOURS,
+        CITE_POSTAL_ADDRESS,
+        CITE_SOURCE_URL,
+        CLOSE_COMPANY_PANEL_LABEL,
+        COMPANY_OFFER_ACCEPT_LABEL,
+        COMPANY_OFFER_DISMISS_LABEL,
+        COMPANY_OFFER_TEXT,
+        COMPANY_PRIVACY_NOTICE,
+        HR_EXPLANATION_TEXT,
+        PERSISTENT_COMPANY_BUTTON_LABEL,
+        REPORTING_EXPLANATION_TEXT,
+        REPORTING_NO_INTERNAL_EXPLANATION_TEXT,
+        SUPPORT_CONFIDENTIALITY_SENTENCE,
+        SUPPORT_EXPLANATION_PREFIX,
+        load_company_config,
+    )
+
     html = _INDEX_HTML_PATH.read_text(encoding="utf-8")
 
     for resource in CRISIS_RESOURCES.values():
@@ -537,12 +568,53 @@ def test_static_index_html_contains_no_helplines_or_fixed_safety_texts():
         ELEVATED_CONCERN_RESPONSE_MESSAGE,
         OUT_OF_SCOPE_REFERRAL_MESSAGE,
         SAFE_FALLBACK_MESSAGE,
+        PERSISTENT_COMPANY_BUTTON_LABEL,
+        CLOSE_COMPANY_PANEL_LABEL,
+        COMPANY_OFFER_TEXT,
+        COMPANY_OFFER_ACCEPT_LABEL,
+        COMPANY_OFFER_DISMISS_LABEL,
+        COMPANY_PRIVACY_NOTICE,
+        SUPPORT_EXPLANATION_PREFIX,
+        SUPPORT_CONFIDENTIALITY_SENTENCE,
+        HR_EXPLANATION_TEXT,
+        REPORTING_EXPLANATION_TEXT,
+        REPORTING_NO_INTERNAL_EXPLANATION_TEXT,
+        ACT_NAME,
+        ACT_DESCRIPTION_TEXT,
+        ACT_HARASSMENT_LINK_LABEL,
+        ACT_HARASSMENT_LINK_URL,
+        ACT_GENERAL_LINK_LABEL,
+        ACT_GENERAL_LINK_URL,
+        CITE_NAME,
+        CITE_DESCRIPTION_TEXT,
+        CITE_PHONE,
+        CITE_PHONE_HOURS,
+        CITE_EMAIL,
+        CITE_LEGAL_APPOINTMENTS_LABEL,
+        CITE_LEGAL_APPOINTMENTS_LINE,
+        CITE_LEGAL_APPOINTMENTS_HOURS,
+        CITE_POSTAL_ADDRESS,
+        CITE_SOURCE_URL,
+        "215954000",
+        "800204684",
+        "example.com",
+        "000 000 000",
+        "000000000",
     ):
         assert fixed_text not in html
         for line in fixed_text.splitlines():
             stripped = line.strip()
             if stripped:
                 assert stripped not in html
+
+    for company_slug in ("empresa-exemplo-grande", "oficina-exemplo-pequena"):
+        cfg = load_company_config(company_slug)
+        assert cfg.company_id not in html
+        assert cfg.company_name not in html
+        for ch in cfg.channels:
+            assert ch.channel_id not in html
+            assert ch.name.pt_pt not in html
+            assert ch.service_summary.pt_pt not in html
 
 
 def test_api_with_mock_unavailable_classifier_provider_returns_503_fail_safe(tmp_path: Path):

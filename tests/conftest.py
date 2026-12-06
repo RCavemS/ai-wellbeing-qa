@@ -12,6 +12,7 @@ def force_mock_providers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setenv("LLM_PROVIDER", "mock")
     monkeypatch.delenv("CLASSIFIER_MODEL", raising=False)
     monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("COMPANY_CONFIG", raising=False)
     monkeypatch.setenv("AUDIT_LOG_PATH", str(tmp_path / "audit.jsonl"))
     src.config._config_instance = None
     yield

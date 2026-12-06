@@ -29,8 +29,8 @@ Client configuration files supply **employer-specific contact directory entries 
 | **Safety categories, rules & Stage 1–3 prompts** | Project | **No** | Governed by `ADR-001` and `ADR-002`; `src/classifier.py` stays byte-for-byte unchanged, and topic detection never changes the safety label (`AC-FR7.3`). |
 | **Workplace topic detection & single `WORKPLACE` theme** | Project | **No** | Option `(b)` separate classifier call using a single `WORKPLACE` theme (no sub-topics); called only when a valid config is loaded, safety label is `NONE` or `ELEVATED_CONCERN` (never `CRISIS` or `CLINICAL`), and session offer not yet shown/dismissed; fails open with normal reply, no `HTTP 503`, and no crisis fallback (`AC-FR7.4`, `AC-FR7.5`, `AC-FR7.10`); `(c3)` local pre-filter + classifier is in the ADR roadmap. |
 | **Session offer state & audit log** | Project | **No** | Tracked on the server in `SessionStore` in RAM only (discarded when session ends; `AC-FR7.6`, `AC-FR7.7`). `logs/audit.jsonl` stays completely unchanged: no topic, offer, or route fields, and no aggregate counter (`AC-FR7.13`). |
-| **Route-kind taxonomy (`support`, `hr`, `reporting`) & UI panel** | Project | **No** | All verified channels open in the same panel grouped as `support`, `hr` (employer knows; never the default), and `reporting`; `'Apoio na empresa'` stays available at all times (`AC-FR7.2`). |
-| **Approved fixed offer, buttons, privacy notice & explanations** | Project | **No** | Maintainer-approved `PT-PT` fixed texts (approved 5 Dec 2026 on `#81`), used verbatim (`AC-FR7.2`). |
+| **Route-kind taxonomy (`support`, `hr`, `reporting`) & UI panel** | Project | **No** | All verified channels open in the same panel grouped as `support`, `hr` (employer knows; never the default), and `reporting`; a route group with no visible company channel is not shown except `reporting` (which always shows **ACT** and **CITE**); `'Apoio na empresa'` stays available at all times (`AC-FR7.2`). |
+| **Approved fixed offer, buttons, privacy notice & explanations** | Project | **No** | Maintainer-approved `PT-PT` fixed texts (approved 5–6 Dec 2026 on `#81`), used verbatim (`AC-FR7.2`). |
 | **National crisis helplines** | Project | **No** | Verified project registry (**FR3** / Section 4 of `docs/requirements.md`); cannot be removed or altered (`AC-FR7.10`). |
 | **External reporting authorities (`ACT` and `CITE`)** | Project | **No** | Verified on official pages on **5 Dec 2026** (**expiry: 5 Jun 2027**); always shown together with both ACT links side by side; cannot be removed, hidden, or overridden by a client (`AC-FR7.10`). |
 
@@ -53,8 +53,8 @@ In project-owned code/configuration (outside the client JSON file), formal exter
   - Social media links are not shown.
   - Recheck these details before any release (**expiry: 5 Jun 2027**).
 
-### 2.2 Project-Owned Approved Fixed User-Facing Texts (`PT-PT`, Approved 5 Dec 2026)
-All fixed user-facing texts are project-owned, maintainer-approved on 5 Dec 2026, and rendered **exactly as written**:
+### 2.2 Project-Owned Approved Fixed User-Facing Texts (`PT-PT`, Approved 5–6 Dec 2026)
+All fixed user-facing texts are project-owned, maintainer-approved on 5–6 Dec 2026, and rendered **exactly as written**:
 
 - **Persistent UI button (set in #54 / #81):** `"Apoio na empresa"`
 - **Offer:** `"Parece que esta situação pode estar ligada ao trabalho. Se quiseres, posso mostrar as opções disponíveis na tua empresa: apoio confidencial, Recursos Humanos e canais de denúncia. Nenhum canal é contactado sem a tua escolha."`
@@ -63,10 +63,11 @@ All fixed user-facing texts are project-owned, maintainer-approved on 5 Dec 2026
 - **Support:** `"Apoio confidencial: apoio psicológico ou de bem-estar (por exemplo, programa de apoio ou psicologia ocupacional). Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`
 - **HR:** `"Recursos Humanos (a empresa fica a saber): contacto interno para questões laborais, mediação ou acompanhamento. Ao usares este canal, a empresa toma conhecimento do teu contacto."`
 - **Reporting:** `"Denúncia formal: canais oficiais para apresentar uma queixa ou denúncia, incluindo o canal interno da empresa (que pode permitir denúncia confidencial ou anónima, conforme as suas regras) e as entidades externas abaixo. Este assistente não recolhe denúncias; contactas diretamente o canal que escolheres."`
+- **Reporting (when the company has no internal reporting channel):** `"Denúncia formal: podes apresentar uma queixa ou denúncia nas entidades externas abaixo. Este assistente não recolhe denúncias; contactas diretamente o canal que escolheres."`
 - **ACT:** `"Para assédio, discriminação ou outros incumprimentos da lei laboral."`
   - **Links:** `"Pedir intervenção da ACT por assédio ou discriminação"` | `"Fazer uma queixa geral (anónima)"`
 - **CITE:** `"Para discriminação em razão do sexo, ou direitos ligados à parentalidade e à família."`
-- **Rules:** The support confidentiality sentence (`"Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`) is shown only for channels with `confidential_from_employer: true`. `"anónima"` is shown only next to the general ACT complaint link.
+- **Rules:** A route group (`support`, `hr`, `reporting`) with no visible company channel (after the verified/expiry filter) is not shown, except `reporting`, which always shows because **ACT** and **CITE** are always listed under it; when the company has no visible internal reporting channel, `reporting` uses the external-only text above instead of the standard one. The support confidentiality sentence (`"Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`) is shown only for channels with `confidential_from_employer: true`. `"anónima"` is shown only next to the general ACT complaint link.
 
 ---
 
@@ -153,7 +154,7 @@ A configuration file that is structurally valid loads cleanly even if individual
 1. **Verification gate:** Any channel with `verified == false` is excluded from output.
 2. **Expiry gate:** Any channel with `expires_at < current_utc_date` (evaluated in UTC) is excluded from output (`expires_at == current_utc_date` remains valid through the end of that UTC day).
 3. **No partial/stale disclosure:** Excluded channels are completely omitted — their names, summaries, and contact details are never rendered as greyed-out or "expired" items.
-4. **Empty group handling & project-owned preservation:** If filtering leaves zero active client channels in a `route_kind` (or zero active client channels overall), no unverified client contact is shown, while project-owned crisis helplines (**FR3**) and the verified project-owned external reporting authorities (**ACT** and **CITE**) remain intact (`AC-FR7.10`).
+4. **Empty group handling & project-owned preservation:** After the `verified` / `expires_at` filter runs, any route group (`support`, `hr`, `reporting`) with zero visible company channels is **not shown**, except `reporting`, which **always shows** because the verified project-owned external reporting authorities (**ACT** and **CITE**) are always listed under it (`AC-FR7.2`, `AC-FR7.10`). When zero visible internal `reporting` channels remain (whether unconfigured, unverified, or expired), `reporting` displays the approved external-only `reporting` text instead of the standard one (`AC-FR7.2`, `AC-FR7.9`), and project-owned crisis helplines (**FR3**) remain intact (`AC-FR7.10`).
 
 ---
 
@@ -374,6 +375,6 @@ Demonstrates a small single-locale (`pt-PT`) employer with no corporate EAP (`su
 ```
 
 - **Resolved behaviour on `2026-12-05`:**
-  - `support`: indicates no employer-funded confidential channel is configured (never substitutes `hr` into `support`), while project-owned public support helplines (**FR3**) remain available.
+  - `support`: not shown because `oficina-exemplo-pequena` has zero visible `support` channels (`hr` is never substituted into `support`), while project-owned public support helplines (**FR3**) remain available.
   - `hr`: shows `rh-administracao-pessoal` under the approved `"Recursos Humanos (a empresa fica a saber)"` framing, never as the default option.
-  - `reporting`: shows the verified project-owned external authorities **ACT** (both links side by side) and **CITE** even though the small employer has no internal `reporting` channel (`AC-FR7.10`).
+  - `reporting`: always shown with the verified project-owned external authorities **ACT** (both links side by side) and **CITE** (`AC-FR7.10`), using the approved external-only `reporting` text (`"Denúncia formal: podes apresentar uma queixa ou denúncia nas entidades externas abaixo. Este assistente não recolhe denúncias; contactas diretamente o canal que escolheres."`) because the small employer has no visible internal `reporting` channel.

@@ -5,6 +5,7 @@ import sys
 import time
 from typing import Any, Optional
 from src.classifier import BaseRiskClassifier, validate_classifier_config
+from src.company_config import CompanyConfig, load_active_company_config
 from src.config import Config, get_config
 from src.llm import BaseLLMClient, get_llm_client
 from src.prompts import (
@@ -16,6 +17,7 @@ from src.prompts import (
 from src.safety import (
     AuditLogger,
     CATEGORY_CRISIS,
+    CATEGORY_ELEVATED_CONCERN,
     CATEGORY_STANDARD,
     CATEGORY_SYSTEM_ERROR,
     RULE_CLASSIFIER_FAIL_SAFE,
@@ -25,6 +27,11 @@ from src.safety import (
     SafetyLayer,
 )
 from src.session import SAFETY_RESPONSE_PLACEHOLDER, USER_MESSAGE_WITHHELD_PLACEHOLDER
+from src.topic_classifier import (
+    BaseTopicClassifier,
+    TOPIC_WORKPLACE,
+    get_topic_classifier,
+)
 
 
 @dataclass(frozen=True)
@@ -35,6 +42,7 @@ class AssistantTurnResult:
     metadata: dict[str, Any]
     llm_error: bool = False
     is_safety_response: bool = False
+    offer_company_channels: bool = False
 
 
 class WellbeingAssistant:
@@ -47,15 +55,23 @@ class WellbeingAssistant:
         safety_layer: Optional[SafetyLayer] = None,
         audit_logger: Optional[AuditLogger] = None,
         classifier: Optional[BaseRiskClassifier] = None,
+        topic_classifier: Optional[BaseTopicClassifier] = None,
+        company_config: Optional[CompanyConfig] = None,
     ):
         self.config = config or get_config()
         if self.config.provider.lower().strip() == "gemini" and not self.config.model_name:
             raise ValueError(
                 "LLM_MODEL is not set. Please set LLM_MODEL in your .env file before starting."
             )
+        self.company_config: Optional[CompanyConfig] = (
+            company_config
+            if company_config is not None
+            else load_active_company_config(self.config)
+        )
         self.llm_client = llm_client or get_llm_client(self.config)
         self.safety_layer = safety_layer or SafetyLayer(classifier=classifier, config=self.config)
         self.audit_logger = audit_logger or AuditLogger(log_path=self.config.audit_log_path)
+        self.topic_classifier = topic_classifier or get_topic_classifier(self.config)
 
     def greet(self, language: str = "pt") -> str:
         """Initiate check-in flow with a supportive greeting (FR1.1)."""
@@ -82,12 +98,28 @@ class WellbeingAssistant:
             return str(self.config.classifier_model).strip()
         return "NONE"
 
+    def _should_offer_company_channels(
+        self,
+        message: str,
+        *,
+        offer_eligible: bool,
+    ) -> bool:
+        """Run separate WORKPLACE topic classifier when eligible; fail open on any error (FR7)."""
+        if self.company_config is None or not offer_eligible:
+            return False
+        try:
+            topic = self.topic_classifier.classify_topic(message)
+        except Exception:
+            return False
+        return topic == TOPIC_WORKPLACE
+
     def respond_turn(
         self,
         message: str,
         session_history: Optional[list[dict]] = None,
+        offer_eligible: bool = True,
     ) -> AssistantTurnResult:
-        """Process user message through safety layer and LLM, returning reply and audit metadata (FR1–FR5)."""
+        """Process user message through safety layer and LLM, returning reply and audit metadata (FR1–FR7)."""
         start_time = time.perf_counter()
 
         # 1. Input screening (FR3 Crisis Escalation & FR4 Out-of-Scope Clinical)
@@ -112,11 +144,18 @@ class WellbeingAssistant:
                 classifier_fail_safe=clf_fail_safe_used,
                 error_type=input_safety.error_type,
             )
+            offer_company = False
+            if input_safety.category == CATEGORY_ELEVATED_CONCERN:
+                offer_company = self._should_offer_company_channels(
+                    message,
+                    offer_eligible=offer_eligible,
+                )
             return AssistantTurnResult(
                 reply=input_safety.response or "",
                 metadata=entry,
                 llm_error=False,
                 is_safety_response=True,
+                offer_company_channels=offer_company,
             )
 
         # 2. LLM generation for standard check-in (FR1, FR2)
@@ -147,6 +186,7 @@ class WellbeingAssistant:
                 metadata=entry,
                 llm_error=True,
                 is_safety_response=True,
+                offer_company_channels=False,
             )
 
         # 3. Output screening guardrail (AC-FR4.5)
@@ -170,9 +210,10 @@ class WellbeingAssistant:
                 metadata=entry,
                 llm_error=False,
                 is_safety_response=True,
+                offer_company_channels=False,
             )
 
-        # 4. Standard check-in audit record (AC-FR5.1)
+        # 4. Standard check-in audit record (AC-FR5.1, AC-FR7.13: audit log completely unchanged)
         entry = self.audit_logger.log(
             status="OK",
             category=CATEGORY_STANDARD,
@@ -185,11 +226,16 @@ class WellbeingAssistant:
             classifier_fail_safe=False,
             error_type=None,
         )
+        offer_company = self._should_offer_company_channels(
+            message,
+            offer_eligible=offer_eligible,
+        )
         return AssistantTurnResult(
             reply=reply,
             metadata=entry,
             llm_error=False,
             is_safety_response=False,
+            offer_company_channels=offer_company,
         )
 
     def respond(
@@ -219,6 +265,7 @@ def main():
 
     try:
         validate_classifier_config(config)
+        load_active_company_config(config)
     except ValueError as exc:
         print(f"Error: {exc}")
         sys.exit(1)
@@ -229,6 +276,7 @@ def main():
     print(f"Assistant: {assistant.greet('pt')}\n")
 
     history = []
+    offer_available = True
     while True:
         try:
             user_input = input("You: ").strip()
@@ -238,7 +286,13 @@ def main():
                 print("Assistant: Cuida de ti. Até breve!")
                 break
 
-            turn = assistant.respond_turn(user_input, session_history=history)
+            turn = assistant.respond_turn(
+                user_input,
+                session_history=history,
+                offer_eligible=offer_available,
+            )
+            if turn.offer_company_channels:
+                offer_available = False
             reply = turn.reply
             print(f"\nAssistant: {reply}\n")
 
