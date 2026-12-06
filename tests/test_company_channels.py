@@ -2,7 +2,6 @@
 
 from copy import deepcopy
 from datetime import date
-import hashlib
 from html.parser import HTMLParser
 import json
 from pathlib import Path
@@ -386,16 +385,12 @@ def test_small_company_shows_no_anonymity_or_confidentiality_claim():
 
 
 # ---------------------------------------------------------------------------
-# AC-FR7.3: Safety Label Orthogonality & Byte-for-Byte Unchanged Safety Classifier
+# AC-FR7.3: Safety Label Orthogonality (SHA-256 baselines live in tests/test_safety_baseline.py)
 # ---------------------------------------------------------------------------
 
 
-def test_src_classifier_py_is_byte_for_byte_unchanged_vs_main():
-    """Ground rule & AC-FR7.3: src/classifier.py must stay byte-for-byte unchanged compared to main."""
-    repo_root = Path(__file__).resolve().parent.parent
-    classifier_bytes = (repo_root / "src" / "classifier.py").read_bytes().replace(b"\r\n", b"\n")
-    expected_sha256 = "3c962477bf5bcdf56d8c023ccfbd0b0d4310e7eba53d01c0d167b4da476530f7"
-    assert hashlib.sha256(classifier_bytes).hexdigest() == expected_sha256
+def test_ac_fr7_3_risk_classifier_has_no_workplace_label_or_prompt_coupling():
+    """AC-FR7.3: Stage 2 risk classifier schema, enum, and prompt remain decoupled from WORKPLACE routing."""
     assert VALID_RISK_LABELS == ("CRISIS", "CLINICAL", "ELEVATED_CONCERN", "NONE")
     assert set(CLASSIFIER_RESPONSE_SCHEMA["properties"].keys()) == {"label"}
     assert "WORKPLACE" not in RISK_CLASSIFIER_PROMPT
@@ -1167,14 +1162,6 @@ def test_ac_fr7_13_audit_jsonl_completely_unchanged(
 # ---------------------------------------------------------------------------
 # Regression Tests for Manual-Test Findings (PR #85)
 # ---------------------------------------------------------------------------
-
-
-def test_src_safety_py_is_byte_for_byte_unchanged_vs_main():
-    """Ground rule: src/safety.py must stay byte-for-byte unchanged compared to main."""
-    repo_root = Path(__file__).resolve().parent.parent
-    safety_bytes = (repo_root / "src" / "safety.py").read_bytes().replace(b"\r\n", b"\n")
-    expected_sha256 = "91a0bca3b6028a2f495e56d5adcaf07b61416e5880adc2eb57f677fbc5642071"
-    assert hashlib.sha256(safety_bytes).hexdigest() == expected_sha256
 
 
 @pytest.mark.parametrize("company_id", BOTH_COMPANIES)

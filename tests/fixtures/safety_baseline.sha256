@@ -1,0 +1,9 @@
+# Committed SHA-256 baseline (LF-normalized bytes) for core safety modules (Issue #89).
+# Protects src/classifier.py and src/safety.py against unintended edits across all PRs.
+#
+# How to update this baseline on purpose after an approved safety/classifier change:
+#   1. Run from the repository root:
+#      python -c "import hashlib, pathlib; [print(hashlib.sha256(pathlib.Path(p).read_bytes().replace(b'\r\n', b'\n')).hexdigest() + '  ' + p) for p in ('src/classifier.py', 'src/safety.py')]"
+#   2. Replace the corresponding "<sha256>  <path>" line(s) below and commit alongside the change.
+3c962477bf5bcdf56d8c023ccfbd0b0d4310e7eba53d01c0d167b4da476530f7  src/classifier.py
+91a0bca3b6028a2f495e56d5adcaf07b61416e5880adc2eb57f677fbc5642071  src/safety.py
