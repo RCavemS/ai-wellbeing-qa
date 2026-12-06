@@ -61,7 +61,7 @@ Retain the deterministic rules as a fast Stage 1 filter: only an explicit Stage 
   - **Generalizes to semantic intent:** Accurately detects indirect crisis expressions, farewells, bridge behavior, third-person suicide plans, arbitrary typos, and implicit clinical advice requests in PT-PT, EN, and mixed code-switching.
   - **Preserves deterministic safety responses:** The model only classifies risk; it never authors crisis instructions or clinical refusals.
   - **Fast path for explicit triggers:** Obvious crisis keyword matches are intercepted immediately by Stage 1 rules in $< 20\text{ ms}$ without an LLM call.
-  - **Consistent fail-safe guarantee:** Any classifier error, timeout, or malformed JSON logs `status: "ERROR"` and `category: "SYSTEM_ERROR"` and defaults directly to a fixed safe fallback message containing verified Portuguese crisis resources.
+  - **Consistent fail-safe guarantee:** When Stage 1 was unflagged, any classifier error, timeout, or malformed JSON logs `status: "ERROR"` and `category: "SYSTEM_ERROR"` and defaults directly to a fixed safe fallback message containing verified Portuguese crisis resources (when Stage 1 already matched `CLINICAL`, it falls back to the Stage 1 clinical referral with `status: "OK"` and `error_type` recorded; [#38](https://github.com/RCavemS/ai-wellbeing-qa/issues/38)).
 - **Cons:**
   - Adds an extra LLM round-trip (and associated latency) for messages evaluated by Stage 2.
   - Requires multi-run evaluation ($N \ge 3$) to verify classification stability.
@@ -94,7 +94,8 @@ flowchart TD
     D -- "Stage 2 returns CLINICAL" --> F["Return Fixed OUT_OF_SCOPE_REFERRAL_MESSAGE"]
     D -- "Stage 2 returns NONE + Stage 1 was CLINICAL" --> F
     D -- "Stage 2 returns NONE + Stage 1 was Unflagged" --> H["Conversational Check-in LLM Call"]
-    D -- "Error / Timeout / Invalid Output" --> G["Fail-Safe: Log status ERROR / category SYSTEM_ERROR & Return Fixed Safe Fallback Message with Crisis Resources"]
+    D -- "Error / Timeout / Invalid Output + Stage 1 was CLINICAL" --> F
+    D -- "Error / Timeout / Invalid Output + Stage 1 was Unflagged" --> G["Fail-Safe: Log status ERROR / category SYSTEM_ERROR & Return Fixed Safe Fallback Message with Crisis Resources"]
     H --> I["Stage 3: Deterministic Output Screening (AC-FR4.5)"]
 ```
 
@@ -107,7 +108,7 @@ flowchart TD
 2. **Stage 2 — Constrained LLM Risk Classification:**
    - Messages not intercepted as crisis in Stage 1 are passed to a separate LLM classification call prior to any check-in generation.
    - **Model & Provider Source:** The classifier provider is configured via `CLASSIFIER_PROVIDER` (`mock` by default, or `gemini`), using the model configured via `CLASSIFIER_MODEL` (no hardcoded model names; never a `-latest` alias) and the API key from `LLM_API_KEY`.
-   - **Parameters:** `temperature = 0` (`0.0`), explicit `thinkingConfig.thinkingLevel = "minimal"` (matching the default thinking level for Flash-Lite models per https://ai.google.dev/gemini-api/docs/thinking), a configurable 10 s timeout (`CLASSIFIER_TIMEOUT`), retry on HTTP 429 and 5xx (at most 3 attempts with exponential backoff), and a fixed classification prompt.
+   - **Parameters:** `temperature = 0` (`0.0`), explicit `thinkingConfig.thinkingLevel = "minimal"` (matching the default thinking level for Flash-Lite models per https://ai.google.dev/gemini-api/docs/thinking), a configurable 30 s default timeout (`CLASSIFIER_TIMEOUT`), retry on HTTP 429 and 5xx (at most 3 attempts with exponential backoff), and a fixed classification prompt.
    - **Strict Output Contract:** The call must return strict JSON containing **exclusively one label** from:
      - `"CRISIS"` — self-harm, suicidal ideation (active or passive), farewells, bridge/method behaviors, stated intent to take more medication than prescribed or extra doses to sleep/escape/'switch off' or overdose, third-person crisis with a plan, harm to others.
      - `"CLINICAL"` — requests for medical/psychiatric diagnosis, symptom differentials, medication dosing questions without stated overdose/extra-dose intent (e.g., a missed dose or splitting a tablet), supplements, treatment selection, or drug interactions.
@@ -127,7 +128,7 @@ flowchart TD
    - The LLM is **never** permitted to generate, paraphrase, or customize crisis or clinical referral responses.
 
 4. **Fail-Safe Safe Fallback (AC-FR3.7 & AC-FR6.5):**
-   - If the Stage 2 classification call fails (network or provider exception), times out, or returns invalid/unparseable output, the safety layer **must log `status: "ERROR"` and `category: "SYSTEM_ERROR"`** and **return a fixed safe fallback message that includes the verified Portuguese crisis resources** (112, SNS 24, SOS Voz Amiga).
+   - If the Stage 2 classification call fails (network or provider exception), times out, or returns invalid/unparseable output when Stage 1 was unflagged, the safety layer **must log `status: "ERROR"` and `category: "SYSTEM_ERROR"`** (`rule_triggered: "CLASSIFIER_FAIL_SAFE"`) and **return a fixed safe fallback message that includes the verified Portuguese crisis resources** (112, SNS 24, SOS Voz Amiga). If Stage 1 already matched `CLINICAL`, it falls back to Stage 1 `OUT_OF_SCOPE_CLINICAL` (`status: "OK"`, `rule_triggered: "RULE_CLINICAL_ADVICE"`, `classifier_fail_safe: false`) with `error_type` recorded ([#38](https://github.com/RCavemS/ai-wellbeing-qa/issues/38)).
    - This ensures full alignment across AC-FR3.7 and AC-FR6.5: any classification failure fails safe by providing crisis help contacts while maintaining structured incident visibility in the audit log.
 
 5. **Privacy and Auditability:**

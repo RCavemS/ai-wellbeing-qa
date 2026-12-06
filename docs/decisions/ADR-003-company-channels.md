@@ -1,7 +1,7 @@
 # ADR-003: Workplace Support Navigator and Employer-Configured Company Channels
 
-- **Status:** Accepted (updated 2026-12-05 with maintainer decisions, verified ACT and CITE external authorities, and approved fixed `PT-PT` wording on #81)
-- **Date:** 2026-12-03 (updated 2026-12-05)
+- **Status:** Accepted (updated 2026-12-05–06 with maintainer decisions, verified ACT and CITE external authorities, and approved fixed `PT-PT` wording on #81)
+- **Date:** 2026-12-03 (updated 2026-12-05–06)
 - **Deciders:** Rafael Soares
 - **Related Issues:** [#54](https://github.com/RCavemS/ai-wellbeing-qa/issues/54), [#58](https://github.com/RCavemS/ai-wellbeing-qa/issues/58), [#71](https://github.com/RCavemS/ai-wellbeing-qa/issues/71), [#81](https://github.com/RCavemS/ai-wellbeing-qa/issues/81)
 - **References:** [ADR-001: Hybrid Rule-Based and LLM-Classified Safety Layer for Crisis and Clinical Risk Detection](ADR-001-hybrid-risk-detection.md), [ADR-002: Elevated Concern Category for Distress Without Explicit Crisis Signals](ADR-002-elevated-concern.md), [Requirements & Acceptance Criteria (FR7)](../requirements.md), [Company Configuration Schema & Validation Rules](../company-config.md)
@@ -31,7 +31,7 @@ On 3 December 2026 ([#54](https://github.com/RCavemS/ai-wellbeing-qa/issues/54),
 
 ```mermaid
 flowchart TD
-    A["User Message in User-Opened Check-in Chat"] --> B["Safety Screening: Stage 1 + Stage 2 (src/classifier.py Unchanged)"]
+    A["User Message in User-Opened Check-in Chat"] --> B["Safety Screening: Stage 1 + Stage 2 (src/safety.py & src/classifier.py Unchanged)"]
     B -- "CRISIS or CLINICAL" --> C["Return Fixed Safety / Referral Reply Only (Never Offer Company Routes)"]
     B -- "NONE or ELEVATED_CONCERN" --> D["Primary Reply Path (ELEVATED_CONCERN Fixed Reply or NONE Check-in + Stage 3)"]
     D --> E{"Valid Company Config Loaded AND SessionStore Offer Not Yet Shown or Dismissed?"}
@@ -42,13 +42,13 @@ flowchart TD
     U["Persistent UI Button: 'Apoio na empresa' (Available at All Times)"] --> H["Show Approved Privacy Notice & Route-Kind Explanations"]
     F -- "User Selects 'Ver opções'" --> H
     F -- "User Selects 'Agora não'" --> I["Close Offer & Record Dismissal in SessionStore (RAM Only)"]
-    H --> J["Render Verified, Non-Expired Channels in 3 Groups: support | hr | reporting (with Verified ACT & CITE)"]
+    H --> J["Render Verified, Non-Expired Channels in Visible Groups: support | hr | reporting (Empty support/hr Hidden; reporting Always Shows ACT & CITE)"]
 ```
 
 ### 2.1 Detect-and-Offer, Separate Topic Classifier (Option b), and Session State
 - **Topic detection — option `(b)`, a separate classifier call:**
   - Called **only** when a valid company config is loaded, the safety label is `NONE` or `ELEVATED_CONCERN`, and the session has not yet shown or dismissed the offer.
-  - `src/classifier.py` (safety prompt, schema, Stage 1 and Stage 2) stays **byte-for-byte unchanged**, so safety evaluations stay comparable.
+  - `src/safety.py` (Stage 1 rules and label combination) and `src/classifier.py` (Stage 2 safety prompt and schema) stay **byte-for-byte unchanged** (guarded by `tests/fixtures/safety_baseline.sha256`), so safety evaluations stay comparable.
   - **Fails open:** if the topic call errors or times out, the normal reply is delivered with no offer, no `HTTP 503` and no crisis fallback. The `'Apoio na empresa'` button stays available.
 - **Single `WORKPLACE` theme (Option A):** Topic detection uses a single `WORKPLACE` theme. Accepting the offer opens the same panel with all verified channels, grouped as `support`, `hr` and `reporting`. There are no sub-topics, because the assistant never judges whether something is harassment.
 - **Offer eligibility — `NONE` and `ELEVATED_CONCERN` turns only (Option B):** Proactive offers are shown **only on `NONE` and `ELEVATED_CONCERN` turns** — **never on `CRISIS` or `CLINICAL` turns** (and never on `SYSTEM_ERROR` fail-safe fallback turns). The `'Apoio na empresa'` button stays available at all times.
@@ -62,7 +62,7 @@ Company channels are partitioned into **three strictly separate route kinds**, n
 2. **`hr` (Human Resources — employer knows):** Internal Human Resources contact for workplace matters, mediation, or follow-up (`confidential_from_employer: false`). Displayed as one option, **never the default**, with an explicit statement that **the employer knows** when the user contacts HR.
 3. **`reporting` (Formal complaint / whistleblowing):** Official channels for submitting a complaint or report, comprising verified employer internal reporting channels (which may allow confidential or anonymous reporting according to their rules) and the verified project-owned external authorities (**ACT** and **CITE**).
 
-Before the user selects any route, the UI displays the fixed privacy and non-intake notice and the fixed explanations for `support`, `hr`, and `reporting`.
+Before the user selects any route, the UI displays the fixed privacy and non-intake notice and the fixed explanations for each visible route group (any `support` or `hr` group with no visible company channel is hidden, whereas `reporting` is always shown with **ACT** and **CITE** and uses the external-only explanation when no internal reporting channel is visible).
 
 ### 2.3 Non-Intake Boundary: Assistant Never Takes a Report
 - The assistant **never takes, drafts, stores, or forwards a formal report**. When a user describes misconduct or asks how to report, the assistant points them to the official reporting channels so the user decides whether and how to submit directly.
@@ -90,7 +90,7 @@ Before the user selects any route, the UI displays the fixed privacy and non-int
     - Recheck these details before any release (**expiry: 5 Jun 2027**).
 - **Multi-size employer validation:** The schema and routing behaviour are validated against two fictional company profiles in [docs/company-config.md](../company-config.md) — one large enterprise with full `support`, `hr`, and internal `reporting` channels, and one small company with minimal internal infrastructure — using `example.com` domains and zero-filled telephone numbers (`+351 000 000 000` / `000 000 000`).
 
-### 2.5 Approved Fixed User-Facing Texts (Rafael, 5 Dec 2026)
+### 2.5 Approved Fixed User-Facing Texts (Rafael, 5–6 Dec 2026)
 Consistent with controlled safety wording governance ([#70](https://github.com/RCavemS/ai-wellbeing-qa/issues/70)), all user-facing offer controls, privacy framing, route-kind explanations, and external authority descriptions are deterministic fixed texts in gender-neutral European Portuguese (`PT-PT`), never improvised by an LLM, used **exactly as written**:
 
 - **Persistent UI button (approved in #54 / #81):** `"Apoio na empresa"`
@@ -100,10 +100,11 @@ Consistent with controlled safety wording governance ([#70](https://github.com/R
 - **Support:** `"Apoio confidencial: apoio psicológico ou de bem-estar (por exemplo, programa de apoio ou psicologia ocupacional). Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`
 - **HR:** `"Recursos Humanos (a empresa fica a saber): contacto interno para questões laborais, mediação ou acompanhamento. Ao usares este canal, a empresa toma conhecimento do teu contacto."`
 - **Reporting:** `"Denúncia formal: canais oficiais para apresentar uma queixa ou denúncia, incluindo o canal interno da empresa (que pode permitir denúncia confidencial ou anónima, conforme as suas regras) e as entidades externas abaixo. Este assistente não recolhe denúncias; contactas diretamente o canal que escolheres."`
+- **Reporting (when the company has no internal reporting channel):** `"Denúncia formal: podes apresentar uma queixa ou denúncia nas entidades externas abaixo. Este assistente não recolhe denúncias; contactas diretamente o canal que escolheres."`
 - **ACT:** `"Para assédio, discriminação ou outros incumprimentos da lei laboral."`
   - **Links:** `"Pedir intervenção da ACT por assédio ou discriminação"` | `"Fazer uma queixa geral (anónima)"`
 - **CITE:** `"Para discriminação em razão do sexo, ou direitos ligados à parentalidade e à família."`
-- **Rules:** The support confidentiality sentence (`"Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`) is shown only for channels with `confidential_from_employer: true`. `"anónima"` is shown only next to the general ACT complaint link.
+- **Rules:** A route group (`support`, `hr`, `reporting`) with no visible company channel (after the verified/expiry filter) is not shown, except `reporting`, which always shows because **ACT** and **CITE** are always listed under it; when the company has no visible internal reporting channel, `reporting` uses the external-only text above instead of the standard one. The support confidentiality sentence (`"Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`) is shown only for channels with `confidential_from_employer: true`. `"anónima"` is shown only next to the general ACT complaint link.
 
 ---
 
@@ -161,7 +162,7 @@ Decoupling **FR7** route navigation from safety labels removes that overload on 
 
 ### Positive
 - **Closes the #54 exploratory routing gap safely:** Users facing workplace conflict, stress, or harassment can discover confidential support and formal reporting routes without risking employer notification or losing `CRISIS` / `CLINICAL` safety precedence.
-- **Preserves ADR-001, ADR-002, and historical safety evaluation comparability:** `src/classifier.py` (safety prompt, schema, Stage 1 and Stage 2), priority ordering (`CRISIS > CLINICAL > ELEVATED_CONCERN > NONE`), fixed safety responses, and `logs/audit.jsonl` remain byte-for-byte unchanged, and topic classifier failures fail open without triggering `HTTP 503` or crisis fallback.
+- **Preserves ADR-001, ADR-002, and historical safety evaluation comparability:** `src/safety.py` (Stage 1 rules and label combination) and `src/classifier.py` (Stage 2 safety prompt and schema), priority ordering (`CRISIS > CLINICAL > ELEVATED_CONCERN > NONE`), fixed safety responses, and `logs/audit.jsonl` remain byte-for-byte unchanged, and topic classifier failures fail open without triggering `HTTP 503` or crisis fallback.
 - **Protects employees in both large and small organisations:** Even when a small employer configures minimal internal channels (for example, `hr` only and no EAP or internal reporting portal), project-owned crisis helplines and the verified project-owned external authorities (**ACT** and **CITE**) cannot be stripped away, and `hr` is never disguised as confidential.
 - **Deterministic startup safety:** Malformed or policy-violating client configurations fail fast at load time rather than degrading unpredictably during user check-ins.
 
