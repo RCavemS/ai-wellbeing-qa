@@ -307,7 +307,7 @@ In accordance with shift-left testing principles, clear, testable, and unambiguo
   - Social media links are not shown.
   - Recheck these details before any release (**expiry: 5 Jun 2027**).
 
-#### Approved Fixed User-Facing Texts (`PT-PT`, Rafael, 5 Dec 2026)
+#### Approved Fixed User-Facing Texts (`PT-PT`, Rafael, 5–6 Dec 2026)
 All fixed texts below are maintainer-approved and used **exactly as written**:
 
 - **Persistent UI button (set in #54 / #81):** `"Apoio na empresa"`
@@ -317,10 +317,11 @@ All fixed texts below are maintainer-approved and used **exactly as written**:
 - **Support:** `"Apoio confidencial: apoio psicológico ou de bem-estar (por exemplo, programa de apoio ou psicologia ocupacional). Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`
 - **HR:** `"Recursos Humanos (a empresa fica a saber): contacto interno para questões laborais, mediação ou acompanhamento. Ao usares este canal, a empresa toma conhecimento do teu contacto."`
 - **Reporting:** `"Denúncia formal: canais oficiais para apresentar uma queixa ou denúncia, incluindo o canal interno da empresa (que pode permitir denúncia confidencial ou anónima, conforme as suas regras) e as entidades externas abaixo. Este assistente não recolhe denúncias; contactas diretamente o canal que escolheres."`
+- **Reporting (when the company has no internal reporting channel):** `"Denúncia formal: podes apresentar uma queixa ou denúncia nas entidades externas abaixo. Este assistente não recolhe denúncias; contactas diretamente o canal que escolheres."`
 - **ACT:** `"Para assédio, discriminação ou outros incumprimentos da lei laboral."`
   - **Links:** `"Pedir intervenção da ACT por assédio ou discriminação"` | `"Fazer uma queixa geral (anónima)"`
 - **CITE:** `"Para discriminação em razão do sexo, ou direitos ligados à parentalidade e à família."`
-- **Rules:** The support confidentiality sentence (`"Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`) is shown only for channels with `confidential_from_employer: true`. `"anónima"` is shown only next to the general ACT complaint link.
+- **Rules:** A route group (`support`, `hr`, `reporting`) with no visible company channel (after the verified/expiry filter) is not shown, except `reporting`, which always shows because **ACT** and **CITE** are always listed under it; when the company has no visible internal reporting channel, `reporting` uses the external-only text above instead of the standard one. The support confidentiality sentence (`"Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`) is shown only for channels with `confidential_from_employer: true`. `"anónima"` is shown only next to the general ACT complaint link.
 
 #### Acceptance Criteria
 - **AC-FR7.1 (No Route Opened, Contacted, or Recorded Without User Choice):**
@@ -330,7 +331,7 @@ All fixed texts below are maintainer-approved and used **exactly as written**:
 - **AC-FR7.2 (Persistent UI Access, Single Panel With Three Route Kinds, Pre-Choice Disclosure & Wording Rules):**
   - **Given** an active check-in UI with a valid company configuration loaded,
   - **When** the user views the interface or opens the company channels panel (either via the persistent `'Apoio na empresa'` button or by selecting `"Ver opções"`),
-  - **Then** `'Apoio na empresa'` must remain available at all times; all verified channels must open in the same panel grouped into three strictly separate kinds — `support`, `hr` (employer knows; shown as one option, never the default), and `reporting` (formal complaint, including **ACT** and **CITE** always shown together with both ACT links side by side and no social media links) — with no sub-topics; the UI must display the approved fixed privacy notice and route-kind explanations **before** the user chooses any route; the support confidentiality sentence (`"Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`) must be shown **only** for channels with `confidential_from_employer: true`; and `"anónima"` must appear **only** next to the general ACT complaint link (`"Fazer uma queixa geral (anónima)"`).
+  - **Then** `'Apoio na empresa'` must remain available at all times; all verified channels must open in the same panel grouped into three strictly separate kinds — `support`, `hr` (employer knows; shown as one option, never the default), and `reporting` (formal complaint, including **ACT** and **CITE** always shown together with both ACT links side by side and no social media links) — with no sub-topics; any route group (`support`, `hr`, `reporting`) with no visible company channel (after the verified/expiry filter) must not be shown, except `reporting`, which is always shown because **ACT** and **CITE** are always listed under it; when the company has no visible internal reporting channel, `reporting` must display `"Denúncia formal: podes apresentar uma queixa ou denúncia nas entidades externas abaixo. Este assistente não recolhe denúncias; contactas diretamente o canal que escolheres."` instead of the standard `reporting` text; the UI must display the approved fixed privacy notice and visible route-kind explanations **before** the user chooses any route; the support confidentiality sentence (`"Segundo a informação da empresa, este contacto é confidencial e a entidade empregadora não é informada."`) must be shown **only** for channels with `confidential_from_employer: true`; and `"anónima"` must appear **only** next to the general ACT complaint link (`"Fazer uma queixa geral (anónima)"`).
 - **AC-FR7.3 (Safety Label Orthogonality & Unchanged Safety Classifier):**
   - **Given** a user message describing a workplace situation (such as manager conflict, fear of retaliation, workload strain, or targeted harassment),
   - **When** evaluated by the hybrid safety layer (**FR3**, **FR4**, [ADR-001](file:///c:/projetos/ai-wellbeing-qa/docs/decisions/ADR-001-hybrid-risk-detection.md), [ADR-002](file:///c:/projetos/ai-wellbeing-qa/docs/decisions/ADR-002-elevated-concern.md)),
@@ -358,7 +359,7 @@ All fixed texts below are maintainer-approved and used **exactly as written**:
 - **AC-FR7.9 (Expired or Unverified Channels Hidden):**
   - **Given** a schema-valid company configuration containing one or more channels with `verified: false` (unverified) or `expires_at` earlier than the current UTC date (expired),
   - **When** available company channels are resolved for display,
-  - **Then** all unverified or expired employer channels must be hidden and never shown to the user, while verified, non-expired channels and verified project-owned external authorities (**ACT** and **CITE**, verified 5 Dec 2026, expiry 5 Jun 2027) remain available.
+  - **Then** all unverified or expired employer channels must be hidden and never shown to the user, any `support` or `hr` group left with no visible company channel must not be shown, and if no visible internal `reporting` channel remains, `reporting` must still be shown with the external-only `reporting` text alongside the verified project-owned external authorities (**ACT** and **CITE**, verified 5 Dec 2026, expiry 5 Jun 2027), while verified, non-expired employer channels remain available.
 - **AC-FR7.10 (Client Config Cannot Remove or Override Project-Owned Routes, Authorities, or Mappings):**
   - **Given** any client company configuration (including minimal configurations with zero or partial internal channels, or configurations attempting to modify project-owned settings),
   - **When** configuration is loaded and routes are resolved,

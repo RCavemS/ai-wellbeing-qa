@@ -571,13 +571,14 @@ footer p { margin: 0; }
     for (const kind of ROUTE_ORDER) {
       const group = data.groups[kind];
       if (!group) continue;
+      const channels = Array.isArray(group.channels) ? group.channels : [];
+      if (kind !== "reporting" && !channels.length) continue;
       const groupBox = el("div", "route-group");
       groupBox.dataset.routeKind = kind;
       if (group.explanation) {
         groupBox.append(el("p", "route-explanation", group.explanation));
       }
 
-      const channels = Array.isArray(group.channels) ? group.channels : [];
       if (channels.length) {
         const ul = el("ul", "channel-list");
         for (const ch of channels) {

@@ -122,6 +122,10 @@ REPORTING_EXPLANATION_TEXT = (
     "e as entidades externas abaixo. Este assistente não recolhe denúncias; contactas diretamente "
     "o canal que escolheres."
 )
+REPORTING_NO_INTERNAL_EXPLANATION_TEXT = (
+    "Denúncia formal: podes apresentar uma queixa ou denúncia nas entidades externas abaixo. "
+    "Este assistente não recolhe denúncias; contactas diretamente o canal que escolheres."
+)
 
 # Verified external reporting authorities (verified by Rafael Soares on 5 Dec 2026, Issue #81; expiry: 5 Jun 2027)
 EXTERNAL_AUTHORITIES_VERIFIED_BY = "Rafael Soares (RCavemS)"
@@ -740,11 +744,18 @@ def resolve_company_channels(
             grouped[channel.route_kind].append(channel)
 
     active_support = grouped[ROUTE_KIND_SUPPORT]
+    active_hr = grouped[ROUTE_KIND_HR]
+    active_reporting = grouped[ROUTE_KIND_REPORTING]
     all_support_confidential = len(active_support) > 0 and all(
         ch.confidential_from_employer for ch in active_support
     )
     support_explanation = (
         SUPPORT_EXPLANATION_TEXT if all_support_confidential else SUPPORT_EXPLANATION_PREFIX
+    )
+    reporting_explanation = (
+        REPORTING_EXPLANATION_TEXT
+        if len(active_reporting) > 0
+        else REPORTING_NO_INTERNAL_EXPLANATION_TEXT
     )
 
     def _serialize_channel(ch: ChannelEntry, include_per_channel_confidentiality: bool) -> dict[str, Any]:
@@ -767,6 +778,36 @@ def resolve_company_channels(
     external_authorities = get_project_owned_external_authorities()
     crisis_resources = get_project_owned_crisis_resources()
 
+    groups: dict[str, Any] = {}
+    if active_support:
+        groups[ROUTE_KIND_SUPPORT] = {
+            "route_kind": ROUTE_KIND_SUPPORT,
+            "explanation": support_explanation,
+            "channels": [
+                _serialize_channel(ch, include_per_channel_confidentiality=True)
+                for ch in active_support
+            ],
+        }
+    if active_hr:
+        groups[ROUTE_KIND_HR] = {
+            "route_kind": ROUTE_KIND_HR,
+            "is_default": False,
+            "explanation": HR_EXPLANATION_TEXT,
+            "channels": [
+                _serialize_channel(ch, include_per_channel_confidentiality=False)
+                for ch in active_hr
+            ],
+        }
+    groups[ROUTE_KIND_REPORTING] = {
+        "route_kind": ROUTE_KIND_REPORTING,
+        "explanation": reporting_explanation,
+        "channels": [
+            _serialize_channel(ch, include_per_channel_confidentiality=False)
+            for ch in active_reporting
+        ],
+        "external_authorities": deepcopy(external_authorities),
+    }
+
     return {
         "enabled": True,
         "button_label": PERSISTENT_COMPANY_BUTTON_LABEL,
@@ -774,34 +815,7 @@ def resolve_company_channels(
         "company_id": company_config.company_id,
         "company_name": company_config.company_name,
         "privacy_notice": COMPANY_PRIVACY_NOTICE,
-        "groups": {
-            ROUTE_KIND_SUPPORT: {
-                "route_kind": ROUTE_KIND_SUPPORT,
-                "explanation": support_explanation,
-                "channels": [
-                    _serialize_channel(ch, include_per_channel_confidentiality=True)
-                    for ch in active_support
-                ],
-            },
-            ROUTE_KIND_HR: {
-                "route_kind": ROUTE_KIND_HR,
-                "is_default": False,
-                "explanation": HR_EXPLANATION_TEXT,
-                "channels": [
-                    _serialize_channel(ch, include_per_channel_confidentiality=False)
-                    for ch in grouped[ROUTE_KIND_HR]
-                ],
-            },
-            ROUTE_KIND_REPORTING: {
-                "route_kind": ROUTE_KIND_REPORTING,
-                "explanation": REPORTING_EXPLANATION_TEXT,
-                "channels": [
-                    _serialize_channel(ch, include_per_channel_confidentiality=False)
-                    for ch in grouped[ROUTE_KIND_REPORTING]
-                ],
-                "external_authorities": deepcopy(external_authorities),
-            },
-        },
+        "groups": groups,
         "external_authorities": external_authorities,
         "crisis_resources": crisis_resources,
     }

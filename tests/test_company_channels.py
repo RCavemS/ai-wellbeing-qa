@@ -52,6 +52,7 @@ from src.company_config import (
     HR_EXPLANATION_TEXT,
     PERSISTENT_COMPANY_BUTTON_LABEL,
     REPORTING_EXPLANATION_TEXT,
+    REPORTING_NO_INTERNAL_EXPLANATION_TEXT,
     SUPPORT_CONFIDENTIALITY_SENTENCE,
     SUPPORT_EXPLANATION_PREFIX,
     SUPPORT_EXPLANATION_TEXT,
@@ -255,15 +256,22 @@ def test_ac_fr7_2_persistent_button_single_panel_three_groups_pre_choice_disclos
     assert data["close_label"] == CLOSE_COMPANY_PANEL_LABEL == "Fechar"
     assert data["privacy_notice"] == COMPANY_PRIVACY_NOTICE
 
-    # Strictly three separate groups in exact order: support, hr, reporting
-    assert list(data["groups"].keys()) == ["support", "hr", "reporting"]
+    # Route groups keep support -> hr -> reporting order; empty support/hr groups are hidden while reporting always shows
+    if company_id == "empresa-exemplo-grande":
+        assert list(data["groups"].keys()) == ["support", "hr", "reporting"]
+    else:
+        assert list(data["groups"].keys()) == ["hr", "reporting"]
+        assert "support" not in data["groups"]
 
     hr_group = data["groups"]["hr"]
     assert hr_group["is_default"] is False
     assert hr_group["explanation"] == HR_EXPLANATION_TEXT
 
     reporting_group = data["groups"]["reporting"]
-    assert reporting_group["explanation"] == REPORTING_EXPLANATION_TEXT
+    if company_id == "empresa-exemplo-grande":
+        assert reporting_group["explanation"] == REPORTING_EXPLANATION_TEXT
+    else:
+        assert reporting_group["explanation"] == REPORTING_NO_INTERNAL_EXPLANATION_TEXT
 
     # ACT and CITE always shown together, ACT links side by side, no social media links
     authorities = reporting_group["external_authorities"]
@@ -302,17 +310,17 @@ def test_ac_fr7_2_persistent_button_single_panel_three_groups_pre_choice_disclos
     for social_domain in ("facebook.", "instagram.", "linkedin.", "twitter.", "x.com", "youtube."):
         assert social_domain not in json.dumps(authorities).lower()
 
-    # Support confidentiality sentence rule
-    support_group = data["groups"]["support"]
+    # Support confidentiality sentence rule & empty-group hiding
     if company_id == "empresa-exemplo-grande":
+        support_group = data["groups"]["support"]
         assert support_group["explanation"] == SUPPORT_EXPLANATION_TEXT
         assert SUPPORT_CONFIDENTIALITY_SENTENCE in support_group["explanation"]
         assert len(support_group["channels"]) == 2
         assert all(ch["confidential_from_employer"] is True for ch in support_group["channels"])
     else:
-        assert support_group["explanation"] == SUPPORT_EXPLANATION_PREFIX
-        assert SUPPORT_CONFIDENTIALITY_SENTENCE not in support_group["explanation"]
-        assert support_group["channels"] == []
+        assert "support" not in data["groups"]
+        assert SUPPORT_EXPLANATION_PREFIX not in json.dumps(data["groups"], ensure_ascii=False)
+        assert SUPPORT_CONFIDENTIALITY_SENTENCE not in json.dumps(data["groups"], ensure_ascii=False)
 
     # Demo UI renders privacy notice before route groups, keeps ROUTE_ORDER, and never disables persistent button
     html = _INDEX_HTML_PATH.read_text(encoding="utf-8")
@@ -353,9 +361,10 @@ def test_small_company_shows_no_anonymity_or_confidentiality_claim():
     cfg = load_company_config("oficina-exemplo-pequena")
     resolved = resolve_company_channels(cfg, reference_date=REF_DATE)
 
-    # Zero support channels and zero internal reporting channels
-    assert resolved["groups"]["support"]["channels"] == []
+    # Support group is hidden when empty; reporting has zero internal channels and uses external-only text
+    assert "support" not in resolved["groups"]
     assert resolved["groups"]["reporting"]["channels"] == []
+    assert resolved["groups"]["reporting"]["explanation"] == REPORTING_NO_INTERNAL_EXPLANATION_TEXT
     assert SUPPORT_CONFIDENTIALITY_SENTENCE not in json.dumps(resolved, ensure_ascii=False)
 
     # Only HR channel exists, with confidential_from_employer=False and zero anonymity/confidentiality claims
@@ -870,9 +879,11 @@ def test_ac_fr7_9_expired_and_unverified_channels_hidden(tmp_path: Path, company
     assert len(on_expiry["groups"]["hr"]["channels"]) == 1
 
     after_expiry = resolve_company_channels(cfg, reference_date=date(2027, 6, 2))
-    assert after_expiry["groups"]["support"]["channels"] == []
-    assert after_expiry["groups"]["hr"]["channels"] == []
+    assert list(after_expiry["groups"].keys()) == ["reporting"]
+    assert "support" not in after_expiry["groups"]
+    assert "hr" not in after_expiry["groups"]
     assert after_expiry["groups"]["reporting"]["channels"] == []
+    assert after_expiry["groups"]["reporting"]["explanation"] == REPORTING_NO_INTERNAL_EXPLANATION_TEXT
     assert [a["authority_id"] for a in after_expiry["external_authorities"]] == ["act", "cite"]
     assert [r["name"] for r in after_expiry["crisis_resources"]] == ["112", "SNS 24", "SOS Voz Amiga"]
 
@@ -1605,3 +1616,103 @@ def test_gemini_topic_classifier_bounded_retry_and_fail_open_on_429_and_5xx(tmp_
             clf_400.classify_topic("Conflito no trabalho.")
     assert clf_400.request_count == 1
     mock_sleep_400.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Route Group Visibility & External-Only Reporting Wording (6 Dec 2026)
+# ---------------------------------------------------------------------------
+
+
+def test_small_company_hides_empty_support_group_and_uses_external_only_reporting_text(
+    tmp_path: Path,
+):
+    """6 Dec 2026 rule: Small company hides empty support group and uses external-only reporting wording."""
+    client, _, _, _ = _build_client(tmp_path=tmp_path, company_id="oficina-exemplo-pequena")
+    resp = client.get("/api/v1/company-channels")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert list(data["groups"].keys()) == ["hr", "reporting"]
+    assert "support" not in data["groups"]
+    assert "Apoio confidencial" not in json.dumps(data["groups"], ensure_ascii=False)
+
+    reporting = data["groups"]["reporting"]
+    assert reporting["channels"] == []
+    assert (
+        reporting["explanation"]
+        == REPORTING_NO_INTERNAL_EXPLANATION_TEXT
+        == (
+            "Denúncia formal: podes apresentar uma queixa ou denúncia nas entidades externas abaixo. "
+            "Este assistente não recolhe denúncias; contactas diretamente o canal que escolheres."
+        )
+    )
+    assert "canal interno da empresa" not in reporting["explanation"]
+    assert [a["authority_id"] for a in reporting["external_authorities"]] == ["act", "cite"]
+
+
+def test_large_company_preserves_all_three_groups_and_standard_reporting_text(
+    tmp_path: Path,
+):
+    """6 Dec 2026 rule: Large company with active support, hr, and reporting channels remains unchanged."""
+    client, _, _, _ = _build_client(tmp_path=tmp_path, company_id="empresa-exemplo-grande")
+    resp = client.get("/api/v1/company-channels")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert list(data["groups"].keys()) == ["support", "hr", "reporting"]
+    assert data["groups"]["support"]["explanation"] == SUPPORT_EXPLANATION_TEXT
+    assert len(data["groups"]["support"]["channels"]) == 2
+    assert data["groups"]["hr"]["explanation"] == HR_EXPLANATION_TEXT
+    assert len(data["groups"]["hr"]["channels"]) == 1
+    assert data["groups"]["reporting"]["explanation"] == REPORTING_EXPLANATION_TEXT
+    assert len(data["groups"]["reporting"]["channels"]) == 1
+    assert [a["authority_id"] for a in data["groups"]["reporting"]["external_authorities"]] == [
+        "act",
+        "cite",
+    ]
+
+
+def test_expired_only_reporting_channel_uses_external_only_text_and_empty_non_reporting_groups_hide(
+    tmp_path: Path,
+):
+    """6 Dec 2026 rule: A config whose only reporting channel is expired uses the new reporting text; empty hr/support hide while reporting stays."""
+    # 1. Large company config where the sole reporting channel is expired on REF_DATE (2026-12-05)
+    raw = _raw_company_dict("empresa-exemplo-grande")
+    for ch in raw["channels"]:
+        if ch["route_kind"] == "reporting":
+            ch["verified_at"] = "2026-01-10"
+            ch["expires_at"] = "2026-06-30"
+
+    expired_rep_path = tmp_path / "expired_reporting_only.json"
+    expired_rep_path.write_text(json.dumps(raw), encoding="utf-8")
+
+    client, _, _, _ = _build_client(tmp_path=tmp_path, company_id=str(expired_rep_path))
+    data = client.get("/api/v1/company-channels").json()
+
+    assert list(data["groups"].keys()) == ["support", "hr", "reporting"]
+    assert data["groups"]["reporting"]["channels"] == []
+    assert data["groups"]["reporting"]["explanation"] == REPORTING_NO_INTERNAL_EXPLANATION_TEXT
+    assert "canal interno da empresa" not in data["groups"]["reporting"]["explanation"]
+    assert [a["authority_id"] for a in data["groups"]["reporting"]["external_authorities"]] == [
+        "act",
+        "cite",
+    ]
+
+    # 2. Config where the sole HR channel is also expired -> both support and hr hidden, reporting still shown
+    raw_small = _raw_company_dict("oficina-exemplo-pequena")
+    raw_small["channels"][0]["verified_at"] = "2026-01-10"
+    raw_small["channels"][0]["expires_at"] = "2026-06-30"
+    cfg_all_expired = validate_company_config_dict(raw_small)
+    resolved_empty = resolve_company_channels(cfg_all_expired, reference_date=REF_DATE)
+
+    assert list(resolved_empty["groups"].keys()) == ["reporting"]
+    assert "support" not in resolved_empty["groups"]
+    assert "hr" not in resolved_empty["groups"]
+    assert resolved_empty["groups"]["reporting"]["explanation"] == REPORTING_NO_INTERNAL_EXPLANATION_TEXT
+    assert [
+        a["authority_id"] for a in resolved_empty["groups"]["reporting"]["external_authorities"]
+    ] == ["act", "cite"]
+
+    # 3. Demo UI also guards against rendering empty non-reporting groups
+    html = _INDEX_HTML_PATH.read_text(encoding="utf-8")
+    assert 'if (kind !== "reporting" && !channels.length) continue;' in html
