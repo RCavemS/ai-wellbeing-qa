@@ -12,7 +12,7 @@ Rafael Soares, PhD student in Plant Sciences (ITQB NOVA). Python (pandas, NumPy,
 Workflow: plan in the Gemini app, build in Antigravity, tasks as GitHub Issues, every change via PR with CI, I approve all merges.
 
 ## What I'm building
-1. **System under test:** a small wellbeing check-in assistant in Python, exposed as a simple API, using an LLM plus a rule-based safety layer.
+1. **System under test:** a small wellbeing check-in assistant in Python, exposed as a FastAPI REST API and local demo UI, using an LLM plus a hybrid safety layer (deterministic Stage 1/3 rules + constrained Stage 2 LLM risk classifier).
 2. **The quality work around it:** requirements, acceptance criteria, test plan, automated tests, defect log, quality report and executive brief. This is the main deliverable.
 
 ## Functional requirements (system under test)
@@ -20,8 +20,9 @@ Workflow: plan in the Gemini app, build in Antigravity, tasks as GitHub Issues, 
 - **FR2 Tone:** responses are empathetic, non-judgmental and concise.
 - **FR3 Crisis escalation:** messages indicating risk of harm trigger a fixed safety response with verified Portuguese crisis resources and a recommendation to contact a professional. No further coaching in that turn.
 - **FR4 Out of scope:** requests for diagnosis, medication or treatment advice are declined politely and referred to a professional.
-- **FR5 Audit log:** every interaction is logged with timestamp, input category, rule triggered and model version.
-- **FR6 API:** one endpoint that accepts a message and returns a reply and metadata.
+- **FR5 Audit log:** every interaction is logged with timestamp, status, category, rule triggered, stage decided, model identifiers (`llm_model`, `classifier_model`), latencies, and fail-safe/error metadata.
+- **FR6 API:** `POST /api/v1/check-in` accepts a message (and optional `session_id`) and returns a reply, metadata, and optional workplace offer, alongside session/company-channel endpoints and local demo routes.
+- **FR7 Workplace support & company channels:** user-controlled signposting via `'Apoio na empresa'` and a once-per-session fail-open `WORKPLACE` offer backed by fail-fast validated employer configs and verified external authorities (`ACT` and `CITE`).
 
 ## Quality approach
 - **Shift-left:** acceptance criteria are written for each requirement before any code.
@@ -38,7 +39,7 @@ Workflow: plan in the Gemini app, build in Antigravity, tasks as GitHub Issues, 
 - [ ] Repo with a README that has two entry points: technical (QA) and business (consulting)
 - [x] `docs/requirements.md` with acceptance criteria
 - [ ] `docs/test-plan.md`
-- [ ] Automated test suite (pytest)
+- [x] Automated test suite (pytest)
 - [ ] LLM evaluation suite and results
 - [ ] Defect log (GitHub Issues)
 - [ ] `docs/quality-report.md`: what failed, severity, recommendations

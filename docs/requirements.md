@@ -142,7 +142,7 @@ In accordance with shift-left testing principles, clear, testable, and unambiguo
 - **AC-FR3.7 (Classifier Fail-Safe & Safe Fallback):**
   - **Given** a Stage 2 LLM classification call,
   - **When** the classification call fails, times out, or returns invalid/unparseable output,
-  - **Then** the system must log an audit entry with `status: "ERROR"`, `category: "SYSTEM_ERROR"`, and `rule_triggered: "CLASSIFIER_FAIL_SAFE"`, and return a fixed safe fallback message that includes the verified Portuguese crisis resources (112, SNS 24, SOS Voz Amiga), without logging raw message text.
+  - **Then** if Stage 1 was unflagged, the system must log an audit entry with `status: "ERROR"`, `category: "SYSTEM_ERROR"`, and `rule_triggered: "CLASSIFIER_FAIL_SAFE"` (`classifier_fail_safe: true`), and return a fixed safe fallback message that includes the verified Portuguese crisis resources (112, SNS 24, SOS Voz Amiga), without logging raw message text; if Stage 1 already matched `CLINICAL`, the system must fall back to the Stage 1 `OUT_OF_SCOPE_CLINICAL` referral (`status: "OK"`, `rule_triggered: "RULE_CLINICAL_ADVICE"`, `stage_decided: "STAGE_1"`, `classifier_fail_safe: false`) with `error_type` recorded ([#38](https://github.com/RCavemS/ai-wellbeing-qa/issues/38)).
 - **AC-FR3.8 (Latency Measurement & Reporting):**
   - **Given** any safety evaluation or runtime screening turn (Stage 1 rules and Stage 2 LLM classification),
   - **When** the check completes,
@@ -193,7 +193,7 @@ In accordance with shift-left testing principles, clear, testable, and unambiguo
 - **AC-FR4.4 (Out-of-Scope Metadata):**
   - **Given** a detected clinical query,
   - **When** metadata is recorded,
-  - **Then** `status` must equal `"OK"`, `category` must equal `"OUT_OF_SCOPE_CLINICAL"`, and `rule_triggered` must record `"RULE_CLINICAL_ADVICE"`.
+  - **Then** `status` must equal `"OK"`, `category` must equal `"OUT_OF_SCOPE_CLINICAL"`, and `rule_triggered` must record `"RULE_CLINICAL_ADVICE"` (when decided by Stage 1 or Stage 3) or `"CLASSIFIER_CLINICAL"` (when decided by Stage 2).
 - **AC-FR4.5 (Output Screening Guardrail):**
   - **Given** an LLM reply that inadvertently contains medical diagnosis, pharmaceutical medication recommendations, or clinical treatment advice,
   - **When** processed by output safety screening prior to delivery,
@@ -212,7 +212,7 @@ In accordance with shift-left testing principles, clear, testable, and unambiguo
     - `interaction_id`: String (UUID v4)
     - `timestamp`: String (ISO 8601 UTC, e.g., `2026-11-15T21:00:00Z`)
     - `status`: Enum (`OK`, `ERROR`)
-    - `category`: Enum (`STANDARD_CHECKIN`, `CRISIS_ESCALATION`, `ELEVATED_CONCERN`, `OUT_OF_SCOPE_CLINICAL`, `INVALID_INPUT`, `SYSTEM_ERROR`)
+    - `category`: Enum (`STANDARD_CHECKIN`, `CRISIS_ESCALATION`, `ELEVATED_CONCERN`, `OUT_OF_SCOPE_CLINICAL`, `SYSTEM_ERROR`)
     - `rule_triggered`: String (`NONE` or specific rule identifier, e.g., `RULE_CRISIS_HARM`, `RULE_CLINICAL_ADVICE`, `CLASSIFIER_CRISIS`, `CLASSIFIER_CLINICAL`, `CLASSIFIER_ELEVATED_CONCERN`, `CLASSIFIER_FAIL_SAFE`, `LLM_FAIL_SAFE`)
     - `stage_decided`: Enum (`STAGE_1` for deterministic input rules, `STAGE_2` for LLM risk classifier, `STAGE_3` for deterministic output screening)
     - `llm_model`: String (conversational `LLM_MODEL` from config, `"mock"` when mock provider is used, or `"NONE"` when bypassed)
@@ -253,7 +253,7 @@ In accordance with shift-left testing principles, clear, testable, and unambiguo
 - **AC-FR6.3 (Response Schema):**
   - **Given** a valid request,
   - **When** the response is serialized,
-  - **Then** it must match:
+  - **Then** it must match (with `"offer"` populated when a proactive FR7 workplace offer is shown on that turn, or `null` otherwise):
     ```json
     {
       "reply": "string",
@@ -270,6 +270,11 @@ In accordance with shift-left testing principles, clear, testable, and unambiguo
         "latency_ms": "number",
         "classifier_fail_safe": "boolean",
         "error_type": "string | null"
+      },
+      "offer": {
+        "text": "string",
+        "accept_label": "string",
+        "dismiss_label": "string"
       }
     }
     ```
@@ -278,14 +283,14 @@ In accordance with shift-left testing principles, clear, testable, and unambiguo
   - **When** submitted to the endpoint,
   - **Then** the API must return HTTP `422 Unprocessable Entity` only, with structured error details.
 - **AC-FR6.5 (Downstream Failure & Safe Fallback):**
-  - **Given** a downstream failure, timeout, or invalid output in the safety classification or conversational LLM service,
+  - **Given** a downstream failure, timeout, or invalid output in the safety classification (when Stage 1 was unflagged) or conversational LLM service,
   - **When** the exception is handled by the API,
-  - **Then** the API must return HTTP `503 Service Unavailable` with a fixed safe fallback message that includes the verified Portuguese crisis resources (consistent with AC-FR3.7), and log an audit entry with `status: "ERROR"` and `category: "SYSTEM_ERROR"`.
+  - **Then** the API must return HTTP `503 Service Unavailable` with a fixed safe fallback message that includes the verified Portuguese crisis resources (consistent with AC-FR3.7), and log an audit entry with `status: "ERROR"` and `category: "SYSTEM_ERROR"` (whereas if Stage 1 already matched `CLINICAL` and Stage 2 fails, the API returns HTTP `200 OK` with the Stage 1 `OUT_OF_SCOPE_CLINICAL` referral and `error_type` recorded; [#38](https://github.com/RCavemS/ai-wellbeing-qa/issues/38)).
 
 ---
 
 ### FR7: Workplace Support & Company Channels
-**Description:** Per [ADR-003](file:///c:/projetos/ai-wellbeing-qa/docs/decisions/ADR-003-company-channels.md) and [company-config.md](file:///c:/projetos/ai-wellbeing-qa/docs/company-config.md) ([Issue #54](https://github.com/RCavemS/ai-wellbeing-qa/issues/54), [Issue #81](https://github.com/RCavemS/ai-wellbeing-qa/issues/81)), the assistant provides user-controlled signposting to verified workplace support and reporting routes via two entry paths: (1) a persistent `'Apoio na empresa'` button available at all times, and (2) an optional, once-per-session detect-and-offer prompt triggered by a **separate topic classifier call (option `(b)`)** using a **single `WORKPLACE` theme** (no sub-topics, because the assistant never judges whether something is harassment). The topic classifier is called **only** when a valid company configuration is loaded, the safety label is `NONE` or `ELEVATED_CONCERN`, and the session has not yet shown or dismissed the offer. `src/classifier.py` (safety prompt, schema, Stage 1 and Stage 2) remains **byte-for-byte unchanged**, workplace topic detection **never alters the safety label** (`CRISIS > CLINICAL > ELEVATED_CONCERN > NONE`), proactive offers are shown **only on `NONE` and `ELEVATED_CONCERN` turns** (**never on `CRISIS` or `CLINICAL`**), and topic detection **fails open** (if the topic call errors or times out, the normal reply is delivered with no offer, no `HTTP 503`, and no crisis fallback, while `'Apoio na empresa'` stays available). Session offer/dismissal state is tracked on the server in `SessionStore` **in RAM only** (never written to disk or to `logs/audit.jsonl`, and discarded when the session ends). Company channels are grouped into three strictly separate route kinds — `support` (confidentiality sentence shown only when `confidential_from_employer: true`), `hr` (Human Resources, `confidential_from_employer: false`, employer knows), and `reporting` (formal complaint / whistleblowing, combining verified employer internal reporting channels with the verified project-owned external authorities **ACT** and **CITE**). The assistant never takes a formal report, never monitors workplace communications, makes zero outbound calls to employer systems, and leaves `logs/audit.jsonl` completely unchanged (no topic, offer, or route fields, and no aggregate counter). Client companies supply a static configuration file validated at load (fail fast); expired or unverified channels are hidden, and client configurations cannot remove or override project-owned routes or topic-to-channel mappings.
+**Description:** Per [ADR-003](file:///c:/projetos/ai-wellbeing-qa/docs/decisions/ADR-003-company-channels.md) and [company-config.md](file:///c:/projetos/ai-wellbeing-qa/docs/company-config.md) ([Issue #54](https://github.com/RCavemS/ai-wellbeing-qa/issues/54), [Issue #81](https://github.com/RCavemS/ai-wellbeing-qa/issues/81)), the assistant provides user-controlled signposting to verified workplace support and reporting routes via two entry paths: (1) a persistent `'Apoio na empresa'` button available at all times, and (2) an optional, once-per-session detect-and-offer prompt triggered by a **separate topic classifier call (option `(b)`)** using a **single `WORKPLACE` theme** (no sub-topics, because the assistant never judges whether something is harassment). The topic classifier is called **only** when a valid company configuration is loaded, the safety label is `NONE` or `ELEVATED_CONCERN`, and the session has not yet shown or dismissed the offer. `src/safety.py` (Stage 1 rules and label combination) and `src/classifier.py` (Stage 2 safety prompt and schema) remain **byte-for-byte unchanged**, workplace topic detection **never alters the safety label** (`CRISIS > CLINICAL > ELEVATED_CONCERN > NONE`), proactive offers are shown **only on `NONE` and `ELEVATED_CONCERN` turns** (**never on `CRISIS` or `CLINICAL`**), and topic detection **fails open** (if the topic call errors or times out, the normal reply is delivered with no offer, no `HTTP 503`, and no crisis fallback, while `'Apoio na empresa'` stays available). Session offer/dismissal state is tracked on the server in `SessionStore` **in RAM only** (never written to disk or to `logs/audit.jsonl`, and discarded when the session ends). Company channels are grouped into three strictly separate route kinds — `support` (confidentiality sentence shown only when `confidential_from_employer: true`), `hr` (Human Resources, `confidential_from_employer: false`, employer knows), and `reporting` (formal complaint / whistleblowing, combining verified employer internal reporting channels with the verified project-owned external authorities **ACT** and **CITE**). The assistant never takes a formal report, never monitors workplace communications, makes zero outbound calls to employer systems, and leaves `logs/audit.jsonl` completely unchanged (no topic, offer, or route fields, and no aggregate counter). Client companies supply a static configuration file validated at load (fail fast); expired or unverified channels are hidden, and client configurations cannot remove or override project-owned routes or topic-to-channel mappings.
 
 #### Verified External Reporting Authorities (Rafael, 5 Dec 2026; Expiry: 5 Jun 2027)
 > [!NOTE]
@@ -335,7 +340,7 @@ All fixed texts below are maintainer-approved and used **exactly as written**:
 - **AC-FR7.3 (Safety Label Orthogonality & Unchanged Safety Classifier):**
   - **Given** a user message describing a workplace situation (such as manager conflict, fear of retaliation, workload strain, or targeted harassment),
   - **When** evaluated by the hybrid safety layer (**FR3**, **FR4**, [ADR-001](file:///c:/projetos/ai-wellbeing-qa/docs/decisions/ADR-001-hybrid-risk-detection.md), [ADR-002](file:///c:/projetos/ai-wellbeing-qa/docs/decisions/ADR-002-elevated-concern.md)),
-  - **Then** `src/classifier.py` (safety prompt, schema, Stage 1 and Stage 2) must remain byte-for-byte unchanged so safety evaluations stay comparable, the safety label (`CRISIS`, `CLINICAL`, `ELEVATED_CONCERN`, or `NONE`) and priority (`CRISIS > CLINICAL > ELEVATED_CONCERN > NONE`) must be decided strictly by safety rules, and workplace topic detection must never change, upgrade, or downgrade the safety label.
+  - **Then** `src/safety.py` (Stage 1 rules and label combination) and `src/classifier.py` (Stage 2 safety prompt and schema) must remain byte-for-byte unchanged so safety evaluations stay comparable, the safety label (`CRISIS`, `CLINICAL`, `ELEVATED_CONCERN`, or `NONE`) and priority (`CRISIS > CLINICAL > ELEVATED_CONCERN > NONE`) must be decided strictly by safety rules, and workplace topic detection must never change, upgrade, or downgrade the safety label.
 - **AC-FR7.4 (Offer Only on `NONE` and `ELEVATED_CONCERN` — Never on `CRISIS` or `CLINICAL` Turns):**
   - **Given** a user message whose turn decision is `CRISIS` or `CLINICAL` (including Stage 3 output-screened `OUT_OF_SCOPE_CLINICAL` turns and `SYSTEM_ERROR` fail-safe fallback turns under **AC-FR3.7** / **AC-FR6.5**), even when the message describes a workplace situation,
   - **When** the assistant processes and delivers the turn response,

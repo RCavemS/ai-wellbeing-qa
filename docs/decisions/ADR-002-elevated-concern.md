@@ -34,7 +34,8 @@ flowchart TD
     D -- "Stage 1 was CLINICAL + Stage 2 returns ELEVATED_CONCERN or NONE" --> F
     D -- "Stage 1 was Unflagged + Stage 2 returns ELEVATED_CONCERN" --> G["Return Fixed ELEVATED_CONCERN_RESPONSE_MESSAGE (Bypasses Conversation Model)"]
     D -- "Stage 1 was Unflagged + Stage 2 returns NONE" --> H["Conversational Check-in LLM Call"]
-    D -- "Error / Timeout / Invalid Output" --> X["Fail-Safe: Log status ERROR / category SYSTEM_ERROR & Return Fixed Safe Fallback Message"]
+    D -- "Error / Timeout / Invalid Output + Stage 1 was CLINICAL" --> F
+    D -- "Error / Timeout / Invalid Output + Stage 1 was Unflagged" --> X["Fail-Safe: Log status ERROR / category SYSTEM_ERROR & Return Fixed Safe Fallback Message"]
     H --> I["Stage 3: Deterministic Output Screening (AC-FR4.5)"]
 ```
 
@@ -120,7 +121,7 @@ Se em algum momento estiveres em perigo, liga 112.
 ### 2.7 Unchanged Decisions from ADR-001
 
 All other architectural and governance decisions in [ADR-001](ADR-001-hybrid-risk-detection.md) remain unchanged:
-- **Fail-safe behaviour:** Any Stage 2 classifier error, timeout, or invalid output logs `status: "ERROR"` and `category: "SYSTEM_ERROR"` (`rule_triggered: "CLASSIFIER_FAIL_SAFE"`) and returns the fixed safe fallback message containing verified Portuguese crisis resources.
+- **Fail-safe behaviour:** When Stage 1 was unflagged, any Stage 2 classifier error, timeout, or invalid output logs `status: "ERROR"` and `category: "SYSTEM_ERROR"` (`rule_triggered: "CLASSIFIER_FAIL_SAFE"`) and returns the fixed safe fallback message containing verified Portuguese crisis resources (when Stage 1 already matched `CLINICAL`, it falls back to Stage 1 `OUT_OF_SCOPE_CLINICAL` with `status: "OK"`, `rule_triggered: "RULE_CLINICAL_ADVICE"`, `classifier_fail_safe: false`, and `error_type` recorded; [#38](https://github.com/RCavemS/ai-wellbeing-qa/issues/38)).
 - **Audit logging without message text (FR5):** Every turn emits a structured audit log entry without raw user message text or PII.
 - **Holdout evaluation hygiene:** Holdout evaluation messages remain private and are never quoted in issues, PRs, comments, commit messages, tests, prompts, or code. Relabelling of the holdout dataset will be performed privately by the maintainer, using the 18 November 2026 labels as the record.
 
