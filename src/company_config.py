@@ -24,6 +24,7 @@ ALLOWED_LANGUAGES = ("pt-PT", "en")
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _PHONE_RE = re.compile(r"^\+?[0-9][0-9 ]{2,24}$")
+_TEL_INPUT_RE = re.compile(r"^(?:\(\+\d+\)|\+?\d)[0-9 \-]*$")
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 _HOSTNAME_RE = re.compile(r"^[A-Za-z0-9.-]+$")
 
@@ -90,6 +91,7 @@ _CREDENTIAL_QUERY_KEYS = frozenset(
 
 # Maintainer-approved fixed PT-PT user-facing texts (Rafael Soares / RCavemS, 5 Dec 2026, Issue #81)
 PERSISTENT_COMPANY_BUTTON_LABEL = "Apoio na empresa"
+CLOSE_COMPANY_PANEL_LABEL = "Fechar"
 COMPANY_OFFER_TEXT = (
     "Parece que esta situação pode estar ligada ao trabalho. Se quiseres, posso mostrar as opções "
     "disponíveis na tua empresa: apoio confidencial, Recursos Humanos e canais de denúncia. "
@@ -140,10 +142,11 @@ CITE_DESCRIPTION_TEXT = (
     "Para discriminação em razão do sexo, ou direitos ligados à parentalidade e à família."
 )
 CITE_PHONE = "(+351) 215 954 000"
-CITE_PHONE_HOURS = "Mon–Fri 10:00–16:00"
+CITE_PHONE_HOURS = "2.ª a 6.ª, 10h00–16h00"
 CITE_EMAIL = "geral@cite.pt"
+CITE_LEGAL_APPOINTMENTS_LABEL = "Linha Verde"
 CITE_LEGAL_APPOINTMENTS_LINE = "800 204 684"
-CITE_LEGAL_APPOINTMENTS_HOURS = "Mon–Tue, 14:30–16:00"
+CITE_LEGAL_APPOINTMENTS_HOURS = "2.ª e 3.ª, 14h30–16h00"
 CITE_POSTAL_ADDRESS = "Rua de Xabregas, 52 a 56, 1949-003 Lisboa"
 CITE_SOURCE_URL = "https://cite.gov.pt/que-fazemos"
 
@@ -175,11 +178,16 @@ PROJECT_OWNED_EXTERNAL_AUTHORITIES: tuple[dict[str, Any], ...] = (
         "description": CITE_DESCRIPTION_TEXT,
         "links": [],
         "contacts": {
-            "phone": f"{CITE_PHONE} ({CITE_PHONE_HOURS})",
-            "email": CITE_EMAIL,
-            "legal_appointments": f"Linha Verde: {CITE_LEGAL_APPOINTMENTS_LINE} ({CITE_LEGAL_APPOINTMENTS_HOURS})",
-            "post": CITE_POSTAL_ADDRESS,
             "url": CITE_SOURCE_URL,
+            "phone": CITE_PHONE,
+            "phone_tel": "tel:+351215954000",
+            "phone_hours": CITE_PHONE_HOURS,
+            "legal_appointments_label": CITE_LEGAL_APPOINTMENTS_LABEL,
+            "legal_appointments_phone": CITE_LEGAL_APPOINTMENTS_LINE,
+            "legal_appointments_tel": "tel:800204684",
+            "legal_appointments_hours": CITE_LEGAL_APPOINTMENTS_HOURS,
+            "email": CITE_EMAIL,
+            "post": CITE_POSTAL_ADDRESS,
         },
         "verified_by": EXTERNAL_AUTHORITIES_VERIFIED_BY,
         "verified_at": EXTERNAL_AUTHORITIES_VERIFIED_AT,
@@ -217,6 +225,7 @@ class ContactMethods:
         return {
             "url": self.url,
             "phone": self.phone,
+            "phone_tel": format_tel_uri(self.phone) if self.phone else None,
             "email": self.email,
         }
 
@@ -250,6 +259,19 @@ class CompanyConfig:
     company_name: str
     languages: tuple[str, ...]
     channels: tuple[ChannelEntry, ...]
+
+
+def format_tel_uri(phone: str) -> str:
+    """Format a telephone string into a strict tel: URI containing only optional leading '+' and digits."""
+    raw = str(phone).strip()
+    if not raw or not _TEL_INPUT_RE.fullmatch(raw):
+        raise ValueError("Phone string contains invalid non-telephone characters.")
+    first_digit_idx = next((i for i, ch in enumerate(raw) if ch.isdigit()), -1)
+    has_plus = first_digit_idx > 0 and "+" in raw[:first_digit_idx]
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if not digits:
+        raise ValueError("Phone string contains no digits.")
+    return f"tel:+{digits}" if has_plus else f"tel:{digits}"
 
 
 def get_project_owned_external_authorities() -> list[dict[str, Any]]:
@@ -695,6 +717,7 @@ def resolve_company_channels(
         return {
             "enabled": False,
             "button_label": PERSISTENT_COMPANY_BUTTON_LABEL,
+            "close_label": CLOSE_COMPANY_PANEL_LABEL,
             "company_id": None,
             "company_name": None,
             "privacy_notice": None,
@@ -747,6 +770,7 @@ def resolve_company_channels(
     return {
         "enabled": True,
         "button_label": PERSISTENT_COMPANY_BUTTON_LABEL,
+        "close_label": CLOSE_COMPANY_PANEL_LABEL,
         "company_id": company_config.company_id,
         "company_name": company_config.company_name,
         "privacy_notice": COMPANY_PRIVACY_NOTICE,

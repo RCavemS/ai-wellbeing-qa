@@ -2,6 +2,7 @@
 
 import abc
 import json
+import time
 from typing import Optional, Union
 
 from src.config import Config
@@ -12,7 +13,9 @@ VALID_TOPIC_LABELS = (TOPIC_WORKPLACE, TOPIC_NONE)
 
 DEFAULT_TOPIC_THINKING_LEVEL = "minimal"
 DEFAULT_TOPIC_TIMEOUT = 30.0
-DEFAULT_TOPIC_MAX_ATTEMPTS = 1
+DEFAULT_TOPIC_MAX_ATTEMPTS = 2
+DEFAULT_TOPIC_BACKOFF_BASE = 0.5
+DEFAULT_TOPIC_RETRY_TIMEOUT = 1.5
 
 TOPIC_CLASSIFIER_RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -105,12 +108,16 @@ class GeminiTopicClassifier(BaseTopicClassifier):
         model_name: Optional[str],
         timeout: float = DEFAULT_TOPIC_TIMEOUT,
         max_attempts: int = DEFAULT_TOPIC_MAX_ATTEMPTS,
+        backoff_base: float = DEFAULT_TOPIC_BACKOFF_BASE,
+        retry_timeout: float = DEFAULT_TOPIC_RETRY_TIMEOUT,
         thinking_level: str = DEFAULT_TOPIC_THINKING_LEVEL,
     ):
         self.api_key = api_key
         self.model_name = model_name
         self.timeout = timeout
         self.max_attempts = max(1, int(max_attempts))
+        self.backoff_base = backoff_base
+        self.retry_timeout = retry_timeout
         self.thinking_level = thinking_level
         self.call_count: int = 0
         self.request_count: int = 0
@@ -161,10 +168,13 @@ class GeminiTopicClassifier(BaseTopicClassifier):
         }
 
         response: Optional[httpx.Response] = None
-        for _ in range(1, self.max_attempts + 1):
+        for attempt in range(1, self.max_attempts + 1):
             self.request_count += 1
+            attempt_timeout = (
+                self.timeout if attempt == 1 else min(self.timeout, self.retry_timeout)
+            )
             try:
-                response = httpx.post(url, headers=headers, json=payload, timeout=self.timeout)
+                response = httpx.post(url, headers=headers, json=payload, timeout=attempt_timeout)
             except (httpx.TimeoutException, TimeoutError):
                 raise TopicClassifierError(
                     "Topic classifier request timed out.",
@@ -176,10 +186,20 @@ class GeminiTopicClassifier(BaseTopicClassifier):
                     error_type=type(exc).__name__,
                 ) from None
 
-            if response.status_code >= 400:
+            status_code = response.status_code
+            if status_code == 429 or 500 <= status_code < 600:
+                if attempt < self.max_attempts:
+                    if self.backoff_base > 0:
+                        time.sleep(self.backoff_base * (2 ** (attempt - 1)))
+                    continue
                 raise TopicClassifierError(
-                    f"Topic classifier HTTP {response.status_code}.",
-                    error_type=f"HTTP_{response.status_code}",
+                    f"Topic classifier HTTP {status_code} after {self.max_attempts} attempts.",
+                    error_type=f"HTTP_{status_code}",
+                )
+            if status_code >= 400:
+                raise TopicClassifierError(
+                    f"Topic classifier HTTP {status_code}.",
+                    error_type=f"HTTP_{status_code}",
                 )
             break
 

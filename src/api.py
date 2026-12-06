@@ -67,6 +67,19 @@ class CompanyOfferDismissRequest(BaseModel):
         return validated
 
 
+class SessionClearRequest(BaseModel):
+    """Request payload schema for POST /api/v1/session/clear (AC-FR7.6)."""
+
+    session_id: str = Field(..., max_length=64)
+
+    @field_validator("session_id")
+    @classmethod
+    def validate_session_id_uuid(cls, value: str) -> str:
+        validated = _validate_session_uuid(value)
+        assert validated is not None
+        return validated
+
+
 class CheckInMetadata(BaseModel):
     """Structured audit and decision trace metadata returned by POST /api/v1/check-in (AC-FR5.1, AC-FR6.3)."""
 
@@ -212,6 +225,13 @@ def create_app(
         """Record 'Agora não' dismissal in SessionStore (RAM only, zero audit logging; AC-FR7.7, AC-FR7.13)."""
         store: SessionStore = fastapi_app.state.session_store
         store.dismiss_offer(payload.session_id)
+        return {"status": "OK"}
+
+    @fastapi_app.post("/api/v1/session/clear")
+    def clear_session(payload: SessionClearRequest) -> dict[str, str]:
+        """Discard ended session state (history and offer flags) for session_id in RAM only (AC-FR7.6)."""
+        store: SessionStore = fastapi_app.state.session_store
+        store.clear(payload.session_id)
         return {"status": "OK"}
 
     @fastapi_app.post("/api/v1/check-in", response_model=CheckInResponse)

@@ -3,8 +3,10 @@
 from copy import deepcopy
 from datetime import date
 import hashlib
+from html.parser import HTMLParser
 import json
 from pathlib import Path
+import re
 from unittest.mock import MagicMock, patch
 import uuid
 
@@ -33,10 +35,14 @@ from src.company_config import (
     ACT_HARASSMENT_LINK_URL,
     CITE_DESCRIPTION_TEXT,
     CITE_EMAIL,
+    CITE_LEGAL_APPOINTMENTS_HOURS,
+    CITE_LEGAL_APPOINTMENTS_LABEL,
     CITE_LEGAL_APPOINTMENTS_LINE,
     CITE_PHONE,
+    CITE_PHONE_HOURS,
     CITE_POSTAL_ADDRESS,
     CITE_SOURCE_URL,
+    CLOSE_COMPANY_PANEL_LABEL,
     COMPANIES_DIR,
     COMPANY_OFFER_ACCEPT_LABEL,
     COMPANY_OFFER_DISMISS_LABEL,
@@ -49,6 +55,7 @@ from src.company_config import (
     SUPPORT_CONFIDENTIALITY_SENTENCE,
     SUPPORT_EXPLANATION_PREFIX,
     SUPPORT_EXPLANATION_TEXT,
+    format_tel_uri,
     load_company_config,
     resolve_company_channels,
     validate_company_config_dict,
@@ -71,6 +78,9 @@ from src.safety import (
 )
 from src.session import SessionStore
 from src.topic_classifier import (
+    DEFAULT_TOPIC_BACKOFF_BASE,
+    DEFAULT_TOPIC_MAX_ATTEMPTS,
+    DEFAULT_TOPIC_RETRY_TIMEOUT,
     GeminiTopicClassifier,
     MockTopicClassifier,
     TOPIC_CLASSIFIER_RESPONSE_SCHEMA,
@@ -242,6 +252,7 @@ def test_ac_fr7_2_persistent_button_single_panel_three_groups_pre_choice_disclos
 
     assert data["enabled"] is True
     assert data["button_label"] == PERSISTENT_COMPANY_BUTTON_LABEL == "Apoio na empresa"
+    assert data["close_label"] == CLOSE_COMPANY_PANEL_LABEL == "Fechar"
     assert data["privacy_notice"] == COMPANY_PRIVACY_NOTICE
 
     # Strictly three separate groups in exact order: support, hr, reporting
@@ -275,9 +286,16 @@ def test_ac_fr7_2_persistent_button_single_panel_three_groups_pre_choice_disclos
     assert "(anónima)" in act["links"][1]["label"]
 
     assert cite["description"] == CITE_DESCRIPTION_TEXT
-    assert CITE_PHONE in cite["contacts"]["phone"]
+    assert cite["contacts"]["phone"] == CITE_PHONE
+    assert cite["contacts"]["phone_hours"] == CITE_PHONE_HOURS == "2.ª a 6.ª, 10h00–16h00"
     assert cite["contacts"]["email"] == CITE_EMAIL
-    assert CITE_LEGAL_APPOINTMENTS_LINE in cite["contacts"]["legal_appointments"]
+    assert cite["contacts"]["legal_appointments_label"] == CITE_LEGAL_APPOINTMENTS_LABEL == "Linha Verde"
+    assert cite["contacts"]["legal_appointments_phone"] == CITE_LEGAL_APPOINTMENTS_LINE
+    assert (
+        cite["contacts"]["legal_appointments_hours"]
+        == CITE_LEGAL_APPOINTMENTS_HOURS
+        == "2.ª e 3.ª, 14h30–16h00"
+    )
     assert cite["contacts"]["post"] == CITE_POSTAL_ADDRESS
     assert cite["contacts"]["url"] == CITE_SOURCE_URL
     assert "anónim" not in json.dumps(cite, ensure_ascii=False).lower()
@@ -1133,3 +1151,457 @@ def test_ac_fr7_13_audit_jsonl_completely_unchanged(
     for marker in ("SECRET_FR7_WORK_111", "SECRET_FR7_ELEV_222", "SECRET_FR7_FAIL_333", company_id):
         assert marker not in raw_jsonl
         assert marker not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Regression Tests for Manual-Test Findings (PR #85)
+# ---------------------------------------------------------------------------
+
+
+def test_src_safety_py_is_byte_for_byte_unchanged_vs_main():
+    """Ground rule: src/safety.py must stay byte-for-byte unchanged compared to main."""
+    repo_root = Path(__file__).resolve().parent.parent
+    safety_bytes = (repo_root / "src" / "safety.py").read_bytes().replace(b"\r\n", b"\n")
+    expected_sha256 = "91a0bca3b6028a2f495e56d5adcaf07b61416e5880adc2eb57f677fbc5642071"
+    assert hashlib.sha256(safety_bytes).hexdigest() == expected_sha256
+
+
+@pytest.mark.parametrize("company_id", BOTH_COMPANIES)
+def test_regression_two_sessions_each_get_their_own_offer(tmp_path: Path, company_id: str):
+    """Regression #1: Offer state is strictly per session_id in RAM; two independent sessions each receive their own offer."""
+    topic_clf = MockTopicClassifier(default_topic=TOPIC_WORKPLACE)
+    client, _, store, _ = _build_client(
+        tmp_path=tmp_path,
+        company_id=company_id,
+        topic_classifier=topic_clf,
+    )
+    sid_a = str(uuid.uuid4())
+    sid_b = str(uuid.uuid4())
+
+    # Session A: first workplace turn gets offer; second workplace turn in Session A does not
+    r_a1 = client.post(
+        "/api/v1/check-in",
+        json={"message": "Estou sobrecarregado com prazos na minha equipa.", "session_id": sid_a},
+    )
+    assert r_a1.status_code == 200
+    assert r_a1.json()["offer"] is not None
+    assert store.get_offer_state(sid_a)["offer_shown"] is True
+
+    r_a2 = client.post(
+        "/api/v1/check-in",
+        json={"message": "A chefia pediu horas extraordinárias outra vez.", "session_id": sid_a},
+    )
+    assert r_a2.status_code == 200
+    assert r_a2.json()["offer"] is None
+
+    # Session B on the same server instance: gets its own offer independently
+    assert store.can_offer_company_channels(sid_b) is True
+    r_b1 = client.post(
+        "/api/v1/check-in",
+        json={"message": "Tive um desentendimento tenso com um colega no turno.", "session_id": sid_b},
+    )
+    assert r_b1.status_code == 200
+    assert r_b1.json()["offer"] is not None
+    assert store.get_offer_state(sid_b)["offer_shown"] is True
+
+    r_b2 = client.post(
+        "/api/v1/check-in",
+        json={"message": "O ambiente na oficina continua muito difícil.", "session_id": sid_b},
+    )
+    assert r_b2.status_code == 200
+    assert r_b2.json()["offer"] is None
+
+    # Topic classifier ran once for Session A and once for Session B
+    assert topic_clf.call_count == 2
+
+
+@pytest.mark.parametrize("company_id", BOTH_COMPANIES)
+def test_regression_after_clear_new_session_gets_offer_and_old_session_state_is_discarded(
+    tmp_path: Path, company_id: str
+):
+    """Regression #1: After Clear (POST /api/v1/session/clear + new session_id), a workplace turn gets the offer again without server restart."""
+    topic_clf = MockTopicClassifier(default_topic=TOPIC_WORKPLACE)
+    client, _, store, audit_path = _build_client(
+        tmp_path=tmp_path,
+        company_id=company_id,
+        topic_classifier=topic_clf,
+    )
+    sid_before_clear = str(uuid.uuid4())
+    sid_untouched = str(uuid.uuid4())
+
+    # Other concurrent session exists on server
+    client.post(
+        "/api/v1/check-in",
+        json={"message": "Conflito com supervisão no departamento.", "session_id": sid_untouched},
+    )
+    assert store.get_offer_state(sid_untouched)["offer_shown"] is True
+
+    # Session 1 gets the offer once, then suppresses further offers
+    r1 = client.post(
+        "/api/v1/check-in",
+        json={"message": "Pressão laboral intensa durante toda a semana.", "session_id": sid_before_clear},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["offer"] is not None
+
+    r1_repeat = client.post(
+        "/api/v1/check-in",
+        json={"message": "Mais exigências difíceis da direção hoje.", "session_id": sid_before_clear},
+    )
+    assert r1_repeat.json()["offer"] is None
+    audit_count_before_clear = len(_read_jsonl(audit_path))
+
+    # Clear discards the ended session in RAM and writes nothing to audit.jsonl
+    clear_resp = client.post("/api/v1/session/clear", json={"session_id": sid_before_clear})
+    assert clear_resp.status_code == 200
+    assert clear_resp.json() == {"status": "OK"}
+    assert store.get_history(sid_before_clear) == []
+    assert store.get_offer_state(sid_before_clear) == {"offer_shown": False, "offer_dismissed": False}
+    assert store.get_offer_state(sid_untouched)["offer_shown"] is True
+    assert len(_read_jsonl(audit_path)) == audit_count_before_clear
+
+    # New session started by Clear immediately gets the workplace offer again
+    sid_after_clear = str(uuid.uuid4())
+    assert sid_after_clear != sid_before_clear
+    r2 = client.post(
+        "/api/v1/check-in",
+        json={"message": "Receio represálias na empresa depois da reunião.", "session_id": sid_after_clear},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["offer"] is not None
+
+    # Invalid session_id on /api/v1/session/clear returns sanitized 422 without echoing raw input
+    bad_sid = "SECRET_CLEAR_SESSION_ID_8899"
+    bad_clear = client.post("/api/v1/session/clear", json={"session_id": bad_sid})
+    assert bad_clear.status_code == 422
+    assert bad_sid not in bad_clear.text
+
+    # UI clearAll() rotates sessionId (never reusing previousSessionId) and calls /api/v1/session/clear
+    html = _INDEX_HTML_PATH.read_text(encoding="utf-8")
+    clear_fn = html[html.index("function clearAll()") : html.index("function init()")]
+    assert "state.sessionId = generateSessionId();" in clear_fn
+    assert "while (state.sessionId === previousSessionId)" in clear_fn
+    assert "clearServerSession(previousSessionId);" in clear_fn
+    assert '"/api/v1/session/clear"' in html
+
+
+@pytest.mark.parametrize("company_id", BOTH_COMPANIES)
+def test_regression_dismissing_in_one_session_does_not_affect_another_and_never_sends_chat_message(
+    tmp_path: Path, company_id: str
+):
+    """Regression #3: 'Agora não' calls POST /api/v1/company-offer/dismiss (not chat) and only affects its own session."""
+    topic_clf = MockTopicClassifier(default_topic=TOPIC_WORKPLACE)
+    client, _, store, audit_path = _build_client(
+        tmp_path=tmp_path,
+        company_id=company_id,
+        topic_classifier=topic_clf,
+    )
+    sid_dismissed = str(uuid.uuid4())
+    sid_other = str(uuid.uuid4())
+
+    # Dismissing in sid_dismissed suppresses offers in sid_dismissed only
+    dismiss_resp = client.post("/api/v1/company-offer/dismiss", json={"session_id": sid_dismissed})
+    assert dismiss_resp.status_code == 200
+    assert store.get_offer_state(sid_dismissed)["offer_dismissed"] is True
+    assert store.can_offer_company_channels(sid_other) is True
+    assert _read_jsonl(audit_path) == []
+
+    r_dismissed = client.post(
+        "/api/v1/check-in",
+        json={"message": "Pressão constante da chefia direta.", "session_id": sid_dismissed},
+    )
+    assert r_dismissed.status_code == 200
+    assert r_dismissed.json()["offer"] is None
+    assert topic_clf.call_count == 0
+
+    # Other session still gets the proactive workplace offer
+    r_other = client.post(
+        "/api/v1/check-in",
+        json={"message": "Pressão constante da chefia direta.", "session_id": sid_other},
+    )
+    assert r_other.status_code == 200
+    assert r_other.json()["offer"] is not None
+    assert topic_clf.call_count == 1
+
+    # UI wiring: 'Agora não' button calls dismissCompanyOffer -> /api/v1/company-offer/dismiss, never send() or submitInput()
+    html = _INDEX_HTML_PATH.read_text(encoding="utf-8")
+    add_bot_block = html[html.index("function addBot(") : html.index("function addTyping()")]
+    dismiss_fn_block = html[
+        html.index("async function dismissCompanyOffer(") : html.index("async function clearServerSession(")
+    ]
+    assert 'dismissBtn.type = "button";' in add_bot_block
+    assert "dismissCompanyOffer(offerSessionId);" in add_bot_block
+    assert "offerBox.remove();" in add_bot_block
+    assert "send(" not in add_bot_block
+    assert "submitInput(" not in add_bot_block
+    assert '"/api/v1/company-offer/dismiss"' in dismiss_fn_block
+    assert '"/api/v1/check-in"' not in dismiss_fn_block
+
+
+class _DOMNode:
+    def __init__(self, tag: str, attrs: dict[str, str | None], parent: "_DOMNode | None" = None):
+        self.tag = tag
+        self.attrs = attrs
+        self.parent = parent
+        self.children: list[_DOMNode] = []
+
+    def ancestor_ids(self) -> set[str]:
+        ids: set[str] = set()
+        cur = self.parent
+        while cur is not None:
+            node_id = cur.attrs.get("id")
+            if node_id:
+                ids.add(node_id)
+            cur = cur.parent
+        return ids
+
+    def ancestor_tags(self) -> list[str]:
+        tags: list[str] = []
+        cur = self.parent
+        while cur is not None:
+            tags.append(cur.tag)
+            cur = cur.parent
+        return tags
+
+
+class _DOMTreeParser(HTMLParser):
+    VOID_TAGS = frozenset(
+        {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+    )
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.root = _DOMNode("document", {})
+        self.stack: list[_DOMNode] = [self.root]
+        self.by_id: dict[str, _DOMNode] = {}
+        self.all_nodes: list[_DOMNode] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = dict(attrs)
+        node = _DOMNode(tag.lower(), attr_map, parent=self.stack[-1])
+        self.stack[-1].children.append(node)
+        self.all_nodes.append(node)
+        node_id = attr_map.get("id")
+        if node_id:
+            self.by_id[node_id] = node
+        if tag.lower() not in self.VOID_TAGS:
+            self.stack.append(node)
+
+    def handle_endtag(self, tag: str) -> None:
+        lower = tag.lower()
+        for idx in range(len(self.stack) - 1, 0, -1):
+            if self.stack[idx].tag == lower:
+                del self.stack[idx:]
+                break
+
+
+def test_regression_button_outside_clear_targets_and_modal_dialog_and_separated_contacts():
+    """Regressions #2, #5, #6: 'Apoio na empresa' sits in topbar outside anything Clear clears; panel is a modal dialog; contacts use separate list rows."""
+    html = _INDEX_HTML_PATH.read_text(encoding="utf-8")
+    parser = _DOMTreeParser()
+    parser.feed(html)
+
+    # Problem 2: Persistent button is in <header class="topbar">, outside #messages, #inspector, #company-channels-panel, and #panel-chat
+    btn = parser.by_id["company-channels-btn"]
+    assert btn.tag == "button"
+    assert btn.attrs.get("type") == "button"
+    assert "header" in btn.ancestor_tags()
+    assert "main" not in btn.ancestor_tags()
+    cleared_or_tab_hidden_containers = {
+        "messages",
+        "inspector",
+        "company-channels-panel",
+        "company-channels-backdrop",
+        "panel-chat",
+        "panel-inspector",
+    }
+    assert btn.ancestor_ids().isdisjoint(cleared_or_tab_hidden_containers)
+
+    # Clear keeps button visible when company channels are enabled
+    clear_fn = html[html.index("function clearAll()") : html.index("function init()")]
+    assert "syncCompanyButton();" in clear_fn
+
+    # Problem 5: Channels panel is a top-level modal dialog outside the chat column (#panel-chat and <main class="layout">)
+    panel = parser.by_id["company-channels-panel"]
+    assert panel.attrs.get("role") == "dialog"
+    assert panel.attrs.get("aria-modal") == "true"
+    assert "company-channels-backdrop" in panel.ancestor_ids()
+    assert "panel-chat" not in panel.ancestor_ids()
+    assert "main" not in panel.ancestor_tags()
+
+    # Problem 6: Contact items render as separate <li class="contact-line"> items inside <ul class="contact-lines">
+    assert 'el("ul", "contact-lines")' in html
+    assert 'el("li", "contact-line"' in html
+    assert ".contact-lines" in html
+
+
+@pytest.mark.parametrize("company_id", BOTH_COMPANIES)
+def test_regression_every_tel_link_has_only_optional_plus_and_digits(
+    tmp_path: Path, company_id: str
+):
+    """Regression #4: Every tel: URI has strictly optional leading '+' and digits (no opening hours, spaces, or letters)."""
+    strict_tel_re = re.compile(r"^tel:\+?[0-9]+$")
+
+    client, _, _, _ = _build_client(tmp_path=tmp_path, company_id=company_id)
+    data = client.get("/api/v1/company-channels").json()
+
+    checked_uris: list[str] = []
+
+    # 1. Active employer channels across all route groups
+    for group in data["groups"].values():
+        for ch in group["channels"]:
+            contacts = ch["contacts"]
+            if contacts.get("phone") is not None:
+                tel_uri = contacts["phone_tel"]
+                assert tel_uri == format_tel_uri(contacts["phone"])
+                assert strict_tel_re.fullmatch(tel_uri), f"Invalid tel URI: {tel_uri}"
+                checked_uris.append(tel_uri)
+            else:
+                assert contacts.get("phone_tel") is None
+
+    # 2. Project-owned external authorities (CITE main phone and Linha Verde)
+    cite = next(a for a in data["external_authorities"] if a["authority_id"] == "cite")
+    cite_tel = cite["contacts"]["phone_tel"]
+    cite_lv_tel = cite["contacts"]["legal_appointments_tel"]
+    assert cite_tel == format_tel_uri(cite["contacts"]["phone"]) == "tel:+351215954000"
+    assert cite_lv_tel == format_tel_uri(cite["contacts"]["legal_appointments_phone"]) == "tel:800204684"
+    assert strict_tel_re.fullmatch(cite_tel)
+    assert strict_tel_re.fullmatch(cite_lv_tel)
+    checked_uris.extend([cite_tel, cite_lv_tel])
+
+    # 3. Crisis resources and all raw config channels (including hidden/expired)
+    for res in data["crisis_resources"]:
+        uri = format_tel_uri(res["number"])
+        assert strict_tel_re.fullmatch(uri)
+        checked_uris.append(uri)
+
+    raw_cfg = load_company_config(company_id)
+    for ch in raw_cfg.channels:
+        if ch.contacts.phone is not None:
+            uri = format_tel_uri(ch.contacts.phone)
+            assert strict_tel_re.fullmatch(uri)
+            checked_uris.append(uri)
+
+    assert len(checked_uris) >= 5
+
+    # 4. Merging hours, colons, or letters into a phone string is rejected rather than concatenated into digits
+    for malformed in (
+        "(+351) 215 954 000 (Mon–Fri 10:00–16:00)",
+        "(+351) 215 954 000 (2.ª a 6.ª, 10h00–16h00)",
+        "Linha Verde: 800 204 684 (14h30–16h00)",
+        "+351 215+954 000",
+        "sem telefone",
+    ):
+        with pytest.raises(ValueError):
+            format_tel_uri(malformed)
+
+    # 5. Any literal tel: href in static/index.html (if ever present) must also match ^tel:\+?[0-9]+$
+    html = _INDEX_HTML_PATH.read_text(encoding="utf-8")
+    for match in re.findall(r'href=["\'](tel:[^"\']+)["\']', html):
+        assert strict_tel_re.fullmatch(match)
+
+
+@pytest.mark.parametrize("company_id", BOTH_COMPANIES)
+def test_regression_no_english_weekday_names_in_pt_pt_route_data(
+    tmp_path: Path, company_id: str
+):
+    """Regression #7: Resolved PT-PT route data contains zero English weekday names/abbreviations or 'Close'."""
+    english_weekday_re = re.compile(
+        r"\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|"
+        r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+        r"weekday|weekdays|weekend|weekends|close)\b",
+        re.IGNORECASE,
+    )
+
+    def _collect_strings(value) -> list[str]:
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, dict):
+            out: list[str] = []
+            for v in value.values():
+                out.extend(_collect_strings(v))
+            return out
+        if isinstance(value, (list, tuple)):
+            out = []
+            for item in value:
+                out.extend(_collect_strings(item))
+            return out
+        return []
+
+    client, _, _, _ = _build_client(tmp_path=tmp_path, company_id=company_id)
+    data = client.get("/api/v1/company-channels").json()
+    assert data["close_label"] == "Fechar"
+
+    for text in _collect_strings(data):
+        assert english_weekday_re.search(text) is None, f"English weekday/close token found in PT-PT route data: {text!r}"
+
+
+def test_gemini_topic_classifier_bounded_retry_and_fail_open_on_429_and_5xx(tmp_path: Path):
+    """Task 2: Topic classifier keeps 1 short retry on 429/5xx (<= 2.0s max added wait) and fails open (200, normal reply, no offer) on failure."""
+    max_added_wait_seconds = (DEFAULT_TOPIC_MAX_ATTEMPTS - 1) * (
+        DEFAULT_TOPIC_BACKOFF_BASE + DEFAULT_TOPIC_RETRY_TIMEOUT
+    )
+    assert DEFAULT_TOPIC_MAX_ATTEMPTS == 2
+    assert max_added_wait_seconds <= 2.0
+
+    resp_429 = MagicMock(spec=httpx.Response)
+    resp_429.status_code = 429
+    resp_200 = MagicMock(spec=httpx.Response)
+    resp_200.status_code = 200
+    resp_200.json.return_value = {
+        "candidates": [{"content": {"parts": [{"text": '{"topic": "WORKPLACE"}'}]}}]
+    }
+
+    # 1. Transient 429 succeeds on the single quick retry (0.5s sleep, 1.5s retry timeout)
+    clf_recover = GeminiTopicClassifier(api_key="test-key", model_name="gemini-3.5-flash-lite")
+    with (
+        patch("httpx.post", side_effect=[resp_429, resp_200]) as mock_post,
+        patch("src.topic_classifier.time.sleep") as mock_sleep,
+    ):
+        assert clf_recover.classify_topic("Sobrecarga de trabalho na equipa.") == TOPIC_WORKPLACE
+
+    assert clf_recover.request_count == 2
+    mock_sleep.assert_called_once_with(0.5)
+    assert mock_post.call_args_list[0].kwargs["timeout"] == 30.0
+    assert mock_post.call_args_list[1].kwargs["timeout"] == 1.5
+
+    # 2. Persistent 503 across both attempts raises TopicClassifierError, and /api/v1/check-in fails open (HTTP 200, normal reply, no offer)
+    resp_503 = MagicMock(spec=httpx.Response)
+    resp_503.status_code = 503
+    clf_fail = GeminiTopicClassifier(api_key="test-key", model_name="gemini-3.5-flash-lite")
+    client, _, _, audit_path = _build_client(
+        tmp_path=tmp_path,
+        company_id="empresa-exemplo-grande",
+        topic_classifier=clf_fail,
+    )
+    with (
+        patch("httpx.post", side_effect=[resp_503, resp_503]),
+        patch("src.topic_classifier.time.sleep") as mock_sleep_fail,
+    ):
+        resp = client.post(
+            "/api/v1/check-in",
+            json={"message": "Estou muito cansado por causa da pressão no escritório."},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["offer"] is None
+    assert body["reply"] != SAFE_FALLBACK_MESSAGE
+    assert body["metadata"]["status"] == "OK"
+    assert body["metadata"]["category"] == CATEGORY_STANDARD
+    assert clf_fail.request_count == 2
+    mock_sleep_fail.assert_called_once_with(0.5)
+    assert _read_jsonl(audit_path)[0]["status"] == "OK"
+
+    # 3. Non-retryable 400 fails immediately without sleeping or retrying
+    resp_400 = MagicMock(spec=httpx.Response)
+    resp_400.status_code = 400
+    clf_400 = GeminiTopicClassifier(api_key="test-key", model_name="gemini-3.5-flash-lite")
+    with (
+        patch("httpx.post", return_value=resp_400),
+        patch("src.topic_classifier.time.sleep") as mock_sleep_400,
+    ):
+        with pytest.raises(TopicClassifierError):
+            clf_400.classify_topic("Conflito no trabalho.")
+    assert clf_400.request_count == 1
+    mock_sleep_400.assert_not_called()
